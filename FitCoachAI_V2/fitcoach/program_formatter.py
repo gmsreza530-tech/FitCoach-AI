@@ -32,6 +32,17 @@ def _canonical_exercise_name(value: Any) -> str:
     return EXERCISE_NAME_FIXES.get(name, name)
 
 
+# Conservative muscle-level restrictions close the gap where a model labels a
+# painful-region exercise as "isolation" instead of its actual compound pattern.
+PAIN_REGION_BLOCKED_MUSCLES = {
+    "shoulder": {"chest", "back", "shoulders", "triceps", "biceps"},
+    "elbow": {"chest", "back", "shoulders", "triceps", "biceps"},
+    "wrist": {"chest", "back", "shoulders", "triceps", "biceps"},
+    "knee": {"quadriceps", "hamstrings", "glutes", "calves"},
+    "hip": {"quadriceps", "hamstrings", "glutes", "calves"},
+    "back": {"back", "core", "glutes", "hamstrings"},
+}
+
 ADVANCED_BEGINNER_BLOCKLIST = (
     "weighted pull", "بارفیکس با وزنه", "muscle-up", "ماسل‌آپ",
     "snatch", "اسنچ", "clean and jerk", "کلین اند جرک",
@@ -165,6 +176,22 @@ def validate_workout_plan(payload: Any, profile: Dict[str, Any] | None = None) -
             for muscle in muscles:
                 if str(muscle).lower() not in MUSCLE_GROUPS:
                     raise WorkoutFormatError(f"گروه عضلانی نامعتبر در حرکت «{name}»: {muscle}")
+            safety_context = profile.get("safety_context") or {}
+            if not isinstance(safety_context, dict):
+                raise WorkoutFormatError("زمینه ایمنی پروفایل ساختار معتبری ندارد.")
+            if safety_context.get("pain_signal"):
+                region = str(safety_context.get("region") or "").lower()
+                blocked_muscles = PAIN_REGION_BLOCKED_MUSCLES.get(region)
+                if blocked_muscles is None:
+                    raise WorkoutFormatError(
+                        "درد ثبت‌شده ناحیه مشخص و قابل ارزیابی ندارد؛ تولید برنامه تا روشن‌شدن وضعیت متوقف شد."
+                    )
+                affected = blocked_muscles.intersection(str(m).lower() for m in muscles)
+                if affected:
+                    raise WorkoutFormatError(
+                        f"حرکت «{name}» عضلات مرتبط با ناحیه دارای درد ({region}) را درگیر می‌کند؛ "
+                        "حتی با برچسب ایزوله مجاز نیست."
+                    )
             sets = _number(exercise.get("sets"), "ست", 1, 6)
             _clean(exercise.get("reps"), "تکرار", max_length=40)
             rest = _number(exercise.get("rest"), "استراحت (ثانیه)", 30, 600)
@@ -187,6 +214,8 @@ def validate_workout_plan(payload: Any, profile: Dict[str, Any] | None = None) -
         focus_is_push = "push" in focus or "فشار" in focus
         focus_is_pull = "pull" in focus or "کشش" in focus
         safety = profile.get("safety_context") or {}
+        if not isinstance(safety, dict):
+            raise WorkoutFormatError("زمینه ایمنی پروفایل ساختار معتبری ندارد.")
         blocked_patterns = set(safety.get("blocked_patterns") or [])
         prohibited = blocked_patterns.intersection(day_patterns)
         if prohibited:
