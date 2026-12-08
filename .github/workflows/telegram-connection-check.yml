@@ -1,0 +1,53 @@
+name: FitCoach Telegram connection check
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  telegram-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Check Telegram bot token
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TEST_BOT_TOKEN }}
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          import sys
+          import urllib.error
+          import urllib.request
+
+          token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+          if not token:
+              print("TEST_BOT_TOKEN is missing. Add it in repository Actions secrets.")
+              sys.exit(1)
+
+          request = urllib.request.Request(
+              f"https://api.telegram.org/bot{token}/getMe",
+              headers={"User-Agent": "FitCoach-Test-Lab/1.0"},
+          )
+
+          try:
+              with urllib.request.urlopen(request, timeout=15) as response:
+                  result = json.loads(response.read().decode("utf-8"))
+          except urllib.error.HTTPError as error:
+              print(f"Telegram API returned HTTP {error.code}. Check the test token.")
+              sys.exit(1)
+          except Exception:
+              print("Could not reach Telegram API. Check network connectivity and try again.")
+              sys.exit(1)
+
+          if not result.get("ok"):
+              print("Telegram rejected the token. Check TEST_BOT_TOKEN.")
+              sys.exit(1)
+
+          bot = result.get("result", {})
+          print("Telegram connection: SUCCESS")
+          print(f"Bot username: @{bot.get('username', 'unknown')}")
+          print(f"Bot ID: {bot.get('id', 'unknown')}")
+          PY
