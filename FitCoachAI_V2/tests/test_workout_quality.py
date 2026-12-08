@@ -46,6 +46,17 @@ def make_plan(push_pattern="horizontal_push", push_focus="Push"):
                         "rir": 2,
                         "note": "بدون تاب‌دادن",
                     },
+                    {
+                        "name": "پشت بازو سیم‌کش",
+                        "movement_pattern": "isolation",
+                        "muscle_groups": ["triceps"],
+                        "skill_level": "beginner",
+                        "sets": 2,
+                        "reps": "۱۰ تا ۱۵",
+                        "rest": "۶۰ ثانیه",
+                        "rir": 2,
+                        "note": "آرنج ثابت",
+                    },
                 ],
             }
         ],
