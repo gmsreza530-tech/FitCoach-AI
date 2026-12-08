@@ -23,7 +23,29 @@ def make_plan(push_pattern="horizontal_push", push_focus="Push"):
                         "rest": "۹۰ ثانیه",
                         "rir": 2,
                         "note": "کنترل حرکت",
-                    }
+                    },
+                    {
+                        "name": "پرس سرشانه دمبل",
+                        "movement_pattern": "vertical_push",
+                        "muscle_groups": ["shoulders", "triceps"],
+                        "skill_level": "beginner",
+                        "sets": 2,
+                        "reps": "۸ تا ۱۲",
+                        "rest": "۹۰ ثانیه",
+                        "rir": 2,
+                        "note": "دامنه کنترل‌شده",
+                    },
+                    {
+                        "name": "فلای سینه دستگاه",
+                        "movement_pattern": "isolation",
+                        "muscle_groups": ["chest"],
+                        "skill_level": "beginner",
+                        "sets": 2,
+                        "reps": "۱۰ تا ۱۵",
+                        "rest": "۶۰ ثانیه",
+                        "rir": 2,
+                        "note": "بدون تاب‌دادن",
+                    },
                 ],
             }
         ],
@@ -50,6 +72,21 @@ class WorkoutQualityTests(unittest.TestCase):
         ex.update({"name": "بارفیکس با وزنه", "movement_pattern": "vertical_pull", "muscle_groups": ["back"], "skill_level": "advanced"})
         with self.assertRaises(WorkoutFormatError):
             validate_workout_plan(plan, {"experience": "مبتدی"})
+
+    def test_regular_four_day_session_rejects_one_exercise(self):
+        plan = make_plan()
+        profile = {"days": "۴", "experience": "متوسط"}
+        plan["weekly_schedule"] = [dict(plan["weekly_schedule"][0]) for _ in range(4)]
+        plan["weekly_schedule"][0]["exercises"] = plan["weekly_schedule"][0]["exercises"][:1]
+        with self.assertRaisesRegex(WorkoutFormatError, "بین ۴ تا ۱۰ حرکت"):
+            validate_workout_plan(plan, profile)
+
+    def test_regular_four_day_plan_requires_major_muscle_coverage(self):
+        plan = make_plan()
+        profile = {"days": "۴", "experience": "متوسط"}
+        plan["weekly_schedule"] = [dict(plan["weekly_schedule"][0]) for _ in range(4)]
+        with self.assertRaisesRegex(WorkoutFormatError, "پوشش هفتگی عضلات اصلی ناقص"):
+            validate_workout_plan(plan, profile)
 
     def test_health_flags_require_review(self):
         warnings = validate_workout_plan(make_plan(), {"limitations": "آسیب زانو"})
