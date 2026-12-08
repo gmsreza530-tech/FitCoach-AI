@@ -65,6 +65,32 @@ class WorkoutQualityTests(unittest.TestCase):
         warnings = validate_workout_plan(make_plan(), profile)
         self.assertTrue(any("بازبینی مربی" in item for item in warnings))
 
+    def test_shoulder_pain_rejects_isolation_exercise_for_upper_body(self):
+        plan = make_plan(push_pattern="isolation", push_focus="بازو")
+        ex = plan["weekly_schedule"][0]["exercises"][0]
+        ex.update({"name": "جلو بازو دمبل", "muscle_groups": ["biceps"], "skill_level": "beginner"})
+        profile = {"safety_context": {
+            "pain_signal": True, "region": "shoulder",
+            "blocked_patterns": ["horizontal_push", "vertical_push", "horizontal_pull", "vertical_pull"],
+            "requires_coach_review": True,
+        }}
+        with self.assertRaisesRegex(WorkoutFormatError, "حتی با برچسب ایزوله"):
+            validate_workout_plan(plan, profile)
+
+    def test_knee_pain_rejects_leg_isolation_even_if_pattern_isolation(self):
+        plan = make_plan(push_pattern="isolation", push_focus="پا")
+        ex = plan["weekly_schedule"][0]["exercises"][0]
+        ex.update({"name": "جلو پا دستگاه", "muscle_groups": ["quadriceps"], "skill_level": "beginner"})
+        profile = {"safety_context": {"pain_signal": True, "region": "knee"}}
+        with self.assertRaisesRegex(WorkoutFormatError, "حتی با برچسب ایزوله"):
+            validate_workout_plan(plan, profile)
+
+    def test_unknown_pain_region_fails_closed(self):
+        plan = make_plan(push_pattern="isolation", push_focus="عمومی")
+        profile = {"safety_context": {"pain_signal": True, "region": None}}
+        with self.assertRaisesRegex(WorkoutFormatError, "تولید برنامه تا روشن‌شدن وضعیت متوقف شد"):
+            validate_workout_plan(plan, profile)
+
     def test_exercise_name_is_standardized(self):
         plan = make_plan()
         plan["weekly_schedule"][0]["exercises"][0]["name"] = "پرس دمبل زیر سینه"
