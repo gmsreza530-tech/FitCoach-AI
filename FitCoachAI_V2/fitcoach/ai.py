@@ -317,16 +317,47 @@ def ask(
             except Exception as request_error:
                 error_text = str(request_error).lower()
                 status_code = getattr(request_error, "status_code", None)
-                is_tpm_limit = (
-                    status_code == 413
-                    or "tokens per minute" in error_text
-                    or "request too large" in error_text
-                    or "rate_limit_exceeded" in error_text
-                )
-                if output_format == "workout_json" or not is_tpm_limit:
-                    raise
 
-                logger.warning("Groq TPM limit reached; retrying once with compact chat context")
+                # Groq can reject a malformed JSON-mode generation before it
+                # reaches our local parser. Retry this specific failure once
+                # with an explicit syntax reminder and lower temperature.
+                if (
+                    output_format == "workout_json"
+                    and "json_validate_failed" in error_text
+                    and attempt == 0
+                ):
+                    logger.warning(
+                        "Groq returned invalid workout JSON; retrying once with stricter JSON instructions"
+                    )
+                    messages.append({
+                        "role": "system",
+                        "content": (
+                            "خروجی قبلی از نظر نحو JSON نامعتبر بود و توسط سرویس رد شد. "
+                            "اکنون کل پاسخ را از ابتدا به‌صورت یک JSON کاملاً معتبر تولید کن. "
+                            "هر عضو آرایه weekly_schedule باید یک شیء مستقل باشد و با { شروع و با } تمام شود. "
+                            "بین اعضای آرایه فقط ویرگول قرار بده؛ کلید یا مقدار بدون آکولاد ننویس. "
+                            "تمام رشته‌ها را داخل کوتیشن دوتایی قرار بده؛ از کامای اضافه در انتهای فهرست‌ها استفاده نکن. "
+                            "هیچ متن، توضیح یا Markdown خارج از شیء JSON ننویس و تمام فیلدهای ساختار درخواستی را حفظ کن."
+                        ),
+                    })
+                    response = client.chat.completions.create(
+                        model=GROQ_MODEL,
+                        messages=messages,
+                        temperature=0.1,
+                        max_tokens=output_tokens,
+                        response_format={"type": "json_object"},
+                    )
+                else:
+                    is_tpm_limit = (
+                        status_code == 413
+                        or "tokens per minute" in error_text
+                        or "request too large" in error_text
+                        or "rate_limit_exceeded" in error_text
+                    )
+                    if output_format == "workout_json" or not is_tpm_limit:
+                        raise
+
+                    logger.warning("Groq TPM limit reached; retrying once with compact chat context")
                 compact_messages = [messages[0]]
                 if len(messages) > 1:
                     context = messages[1].get("content", "")
