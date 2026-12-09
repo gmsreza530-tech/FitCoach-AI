@@ -165,7 +165,7 @@ def analyze_body_photo(image_bytes: bytes, mime_type: str, profile: Optional[Dic
 
 # Groq Strict Structured Outputs are supported by GPT-OSS 120B/20B.
 # Keep the schema deliberately small and validate training semantics locally.
-def _workout_response_format(model: str, expected_days: int | None, minimum_exercises: int) -> Dict[str, Any]:
+def _workout_response_format(model: str) -> Dict[str, Any]:
     model_id = str(model or "").strip().lower()
     if model_id not in {"openai/gpt-oss-120b", "openai/gpt-oss-20b"}:
         return {"type": "json_object"}
@@ -322,12 +322,7 @@ def ask(
             "یک سؤال کوتاه برای مشخص‌شدن تعداد جلسات بپرس. "
         )
         safety_context = profile.get("safety_context") or {}
-        minimum_exercises = 1 if safety_context.get("requires_coach_review") else (
-            4 if expected_days is not None and expected_days >= 3 else 3
-        )
-        workout_response_format = _workout_response_format(
-            GROQ_MODEL, expected_days, minimum_exercises
-        )
+        workout_response_format = _workout_response_format(GROQ_MODEL)
         messages.append({
             "role": "system",
             "content": (
@@ -348,7 +343,7 @@ def ask(
                 '"weekly_schedule":[{"day":"روز اول","focus":"Push یا Pull یا Legs یا Full Body",'
                 '"exercises":[{"name":"نام حرکت","movement_pattern":"horizontal_push",'
                 '"muscle_groups":["chest"],"skill_level":"beginner",'
-                '"sets":3,"reps":"۸ تا ۱۲","rest":"۹۰ ثانیه",'
+                '"sets":3,"reps":"۸ تا ۱۲","rest":90,'
                 '"rir":2,"note":"نکته اجرا"}],"note":"نکته روز"}],'
                 '"cooldown":"سردکردن","general_notes":["نکته"],'
                 '"medical_cautions":["هشدار"],"adaptation_notes":["توضیح مستند درباره اثر سوابق واقعی بر تصمیم برنامه"]}. '
@@ -370,7 +365,7 @@ def ask(
                 "پیشرفت را با روش دوگانه تکرار/وزنه و فقط پس از رسیدن به سقف بازه تکرار با فرم مناسب و بدون درد پیشنهاد بده؛ از افزایش وزنه بر اساس حدس خودداری کن. "
                 "در روز Push حرکت کششی پشت یا بارفیکس قرار نده؛ در روز Pull حرکت فشاری سینه یا سرشانه قرار نده. "
                 "حرکت تکراری در یک روز نگذار و برای مبتدیان حرکت پیشرفته مانند بارفیکس وزنه‌دار، ماسل‌آپ یا اسنچ انتخاب نکن. "
-                "ست، تکرار، استراحت و RIR باید عددی و واقع‌بینانه باشند؛ RIR را بین صفر تا پنج نگه دار. "
+                "sets، rest و RIR باید عدد صحیح باشند؛ rest بر حسب ثانیه و RIR بین صفر تا پنج باشد. "
                 "برای هر حرکت نام، الگوی حرکتی، عضلات هدف، سطح مهارت، ست، تکرار و استراحت الزامی است. "
                 "اطلاعات ناموجود را جعل نکن؛ مقدار نامشخص را توضیح بده. "
                 "محدودیت‌های پزشکی را رعایت کن و در صورت ابهام، برنامه پرخطر نساز."
@@ -444,31 +439,31 @@ def ask(
                         raise
 
                     logger.warning("Groq TPM limit reached; retrying once with compact chat context")
-                compact_messages = [messages[0]]
-                if len(messages) > 1:
-                    context = messages[1].get("content", "")
-                    # Keep explicit injury/medication/safety statements from the end
-                    # of the profile context while reducing optional background.
-                    compact_messages.append({
-                        "role": "system",
-                        "content": context[:2300] + (
-                            "\\n\\n[بخش پایانی زمینه ایمنی و محدودیت‌ها]\n" + context[-1300:]
-                            if len(context) > 3600 else ""
-                        ),
-                    })
-                compact_history = [
-                    {"role": item["role"], "content": item["content"][:550]}
-                    for item in messages[2:-1][-4:]
-                    if item.get("role") in ("user", "assistant")
-                ]
-                compact_messages.extend(compact_history)
-                compact_messages.append({"role": "user", "content": messages[-1]["content"][:1600]})
-                response = client.chat.completions.create(
-                    model=GROQ_MODEL,
-                    messages=compact_messages,
-                    temperature=0.35,
-                    max_tokens=650,
-                )
+                    compact_messages = [messages[0]]
+                    if len(messages) > 1:
+                        context = messages[1].get("content", "")
+                        # Keep explicit injury/medication/safety statements from the end
+                        # of the profile context while reducing optional background.
+                        compact_messages.append({
+                            "role": "system",
+                            "content": context[:2300] + (
+                                "\\n\\n[بخش پایانی زمینه ایمنی و محدودیت‌ها]\n" + context[-1300:]
+                                if len(context) > 3600 else ""
+                            ),
+                        })
+                    compact_history = [
+                        {"role": item["role"], "content": item["content"][:550]}
+                        for item in messages[2:-1][-4:]
+                        if item.get("role") in ("user", "assistant")
+                    ]
+                    compact_messages.extend(compact_history)
+                    compact_messages.append({"role": "user", "content": messages[-1]["content"][:1600]})
+                    response = client.chat.completions.create(
+                        model=GROQ_MODEL,
+                        messages=compact_messages,
+                        temperature=0.35,
+                        max_tokens=650,
+                    )
 
             if not response.choices:
                 if answer_parts:
@@ -516,7 +511,23 @@ def ask(
         return answer
 
     except Exception as error:
-        logger.exception("Groq API request failed")
+        # Provider bodies may contain personal/health data; log metadata only.
+        status_code = getattr(error, "status_code", None)
+        body = getattr(error, "body", None)
+        provider_error = body.get("error", {}) if isinstance(body, dict) else {}
+        provider_code = provider_error.get("code") if isinstance(provider_error, dict) else None
+        logger.error(
+            "Groq API request failed: status=%s code=%s error_type=%s",
+            status_code, provider_code, type(error).__name__,
+        )
+        if status_code == 429:
+            raise AIServiceError(
+                "ظرفیت درخواست سرویس هوش مصنوعی موقتاً پر شده است؛ چند دقیقه بعد دوباره تلاش کن."
+            ) from error
+        if provider_code == "json_validate_failed" or "json_validate_failed" in str(error).lower():
+            raise AIServiceError(
+                "سرویس نتوانست خروجی ساختاریافته برنامه را تولید کند؛ برنامه‌ای ذخیره یا ارسال نشد. کمی بعد دوباره تلاش کن."
+            ) from error
         raise AIServiceError(
-            f"سرویس هوش مصنوعی در دسترس نیست ({type(error).__name__})."
+            f"سرویس هوش مصنوعی موقتاً در دسترس نیست ({type(error).__name__})."
         ) from error
