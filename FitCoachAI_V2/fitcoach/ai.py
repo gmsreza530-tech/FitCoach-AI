@@ -162,6 +162,73 @@ def analyze_body_photo(image_bytes: bytes, mime_type: str, profile: Optional[Dic
         ) from error
 
 
+
+# Groq Strict Structured Outputs are supported by GPT-OSS 120B/20B.
+# Keep the schema deliberately small and validate training semantics locally.
+def _workout_response_format(model: str, expected_days: int | None, minimum_exercises: int) -> Dict[str, Any]:
+    model_id = str(model or "").strip().lower()
+    if model_id not in {"openai/gpt-oss-120b", "openai/gpt-oss-20b"}:
+        return {"type": "json_object"}
+
+    movement_patterns = [
+        "horizontal_push", "vertical_push", "horizontal_pull", "vertical_pull",
+        "squat", "hinge", "lunge", "isolation", "core", "carry", "power",
+    ]
+    muscle_groups = [
+        "chest", "back", "shoulders", "triceps", "biceps",
+        "quadriceps", "hamstrings", "glutes", "calves", "core",
+    ]
+
+    def obj(properties: Dict[str, Any]) -> Dict[str, Any]:
+        return {
+            "type": "object",
+            "properties": properties,
+            "required": list(properties.keys()),
+            "additionalProperties": False,
+        }
+
+    exercise = obj({
+        "name": {"type": "string"},
+        "movement_pattern": {"type": "string", "enum": movement_patterns},
+        "muscle_groups": {
+            "type": "array",
+            "items": {"type": "string", "enum": muscle_groups},
+        },
+        "skill_level": {
+            "type": "string",
+            "enum": ["beginner", "intermediate", "advanced"],
+        },
+        "sets": {"type": "integer"},
+        "reps": {"type": "string"},
+        "rest": {"type": "integer"},
+        "rir": {"type": "integer"},
+        "note": {"type": "string"},
+    })
+    session = obj({
+        "day": {"type": "string"},
+        "focus": {"type": "string"},
+        "exercises": {"type": "array", "items": exercise},
+        "note": {"type": "string"},
+    })
+    schema = obj({
+        "title": {"type": "string"},
+        "goal": {"type": "string"},
+        "warmup": {"type": "string"},
+        "weekly_schedule": {"type": "array", "items": session},
+        "cooldown": {"type": "string"},
+        "general_notes": {"type": "array", "items": {"type": "string"}},
+        "medical_cautions": {"type": "array", "items": {"type": "string"}},
+        "adaptation_notes": {"type": "array", "items": {"type": "string"}},
+    })
+    return {
+        "type": "json_schema",
+        "json_schema": {
+            "name": "fitcoach_workout_plan",
+            "strict": True,
+            "schema": schema,
+        },
+    }
+
 def ask(
     profile: Dict[str, Any],
     question: str,
@@ -237,6 +304,7 @@ def ask(
             ),
         },
     ]
+    workout_response_format = None
     if output_format == "workout_json":
         # Pass the complete profile as source-of-truth and make the session
         # count an explicit, machine-checkable constraint before generation.
@@ -252,6 +320,13 @@ def ask(
             else
             "تعداد جلسات هفتگی در پروفایل معتبر نیست؛ تعداد جلسه را حدس نزن و به‌جای ساخت برنامه، "
             "یک سؤال کوتاه برای مشخص‌شدن تعداد جلسات بپرس. "
+        )
+        safety_context = profile.get("safety_context") or {}
+        minimum_exercises = 1 if safety_context.get("requires_coach_review") else (
+            4 if expected_days is not None and expected_days >= 3 else 3
+        )
+        workout_response_format = _workout_response_format(
+            GROQ_MODEL, expected_days, minimum_exercises
         )
         messages.append({
             "role": "system",
@@ -323,7 +398,7 @@ def ask(
                     messages=messages,
                     temperature=0.35,
                     max_tokens=output_tokens,
-                    **({"response_format": {"type": "json_object"}} if output_format == "workout_json" else {}),
+                    **({"response_format": workout_response_format} if output_format == "workout_json" else {}),
                 )
             except Exception as request_error:
                 error_text = str(request_error).lower()
@@ -356,7 +431,7 @@ def ask(
                         messages=messages,
                         temperature=0.1,
                         max_tokens=output_tokens,
-                        response_format={"type": "json_object"},
+                        response_format=workout_response_format,
                     )
                 else:
                     is_tpm_limit = (
