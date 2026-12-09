@@ -140,9 +140,9 @@ def validate_workout_plan(payload: Any, profile: Dict[str, Any] | None = None) -
         focus = _clean(day.get("focus"), "تمرکز روز", required=False, max_length=140).lower()
         exercises = day.get("exercises")
         safety_context = profile.get("safety_context") or {}
-        limits_text = _clean(profile.get("limitations"), "محدودیت‌ها", required=False).lower()
-        has_limits = limits_text not in {"", "خیر", "ندارد", "none", "no"}
-        review_required = bool(safety_context.get("requires_coach_review") or has_limits)
+        # A recorded limitation alone must not disable the session-quality gate.
+        # Only an explicit safety escalation permits a reduced exercise count.
+        review_required = bool(safety_context.get("requires_coach_review"))
         minimum_exercises = 4 if expected_days is not None and expected_days >= 3 else 3
         if review_required:
             minimum_exercises = 1
@@ -212,11 +212,7 @@ def validate_workout_plan(payload: Any, profile: Dict[str, Any] | None = None) -
             warnings.append(f"در «{day_name}» بیش از یک حرکت کشش عمودی وجود دارد؛ تنوع و هم‌پوشانی بررسی شود.")
 
     safety_context = profile.get("safety_context") or {}
-    limits_text = _clean(profile.get("limitations"), "محدودیت‌ها", required=False).lower()
-    has_limits = limits_text not in {"", "خیر", "ندارد", "none", "no"}
-    if expected_days is not None and expected_days >= 3 and not (
-        safety_context.get("requires_coach_review") or has_limits
-    ):
+    if expected_days is not None and expected_days >= 3 and not safety_context.get("requires_coach_review"):
         required_muscles = {"chest", "back", "shoulders", "quadriceps", "hamstrings", "glutes", "core"}
         missing_muscles = sorted(required_muscles - set(weekly_sets))
         if missing_muscles:
