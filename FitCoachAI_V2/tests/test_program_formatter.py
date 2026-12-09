@@ -90,5 +90,28 @@ class WorkoutFormatterTests(unittest.TestCase):
         with self.assertRaisesRegex(WorkoutFormatError, "با پروفایل ورزشکار"):
             format_workout_plan(two_sessions, {"days": 4})
 
+
+    def test_blocks_plan_when_pain_region_is_unknown(self):
+        from fitcoach.program_formatter import validate_workout_plan
+        profile = {
+            "days": 1,
+            "safety_context": {
+                "pain_signal": True,
+                "needs_clarification": True,
+                "requires_coach_review": True,
+            },
+        }
+        with self.assertRaisesRegex(WorkoutFormatError, "محل درد"):
+            validate_workout_plan(VALID, profile)
+
+    def test_rejects_blocked_movement_pattern(self):
+        from fitcoach.program_formatter import validate_workout_plan
+        profile = {
+            "days": 1,
+            "safety_context": {"blocked_patterns": ["squat"]},
+        }
+        with self.assertRaisesRegex(WorkoutFormatError, "ممنوع"):
+            validate_workout_plan(VALID, profile)
+
 if __name__ == "__main__":
     unittest.main()
