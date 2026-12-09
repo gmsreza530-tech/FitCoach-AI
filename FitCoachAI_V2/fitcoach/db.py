@@ -584,6 +584,19 @@ def create_program_with_quota(uid, coach_id, kind, request, content, status):
         return row["id"], True, "ok"
 
 
+
+def update_program_content(pid, athlete_id, content, pain_report=""):
+    """Replace an athlete's own program after a validated pain-based revision."""
+    with db() as c:
+        cursor = c.execute(
+            "UPDATE programs SET content=?, request=COALESCE(request,'') || ? "
+            "WHERE id=? AND athlete_id=? AND kind='workout' AND status='approved'",
+            (str(content), "\nگزارش درد و بازبینی پس از تولید: " + str(pain_report)[:900],
+             int(pid), int(athlete_id)),
+        )
+        return cursor.rowcount == 1
+
+
 def create_program(uid, coach_id, kind, request, content, status):
     with db() as c:
         row = c.execute(
