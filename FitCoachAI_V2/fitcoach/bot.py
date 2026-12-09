@@ -347,13 +347,22 @@ async def main():
         answer = (m.text or "").strip().lower()
         no_answers = {"خیر", "نه", "ندارم", "درد ندارم", "هیچ", "no", "nope"}
         yes_answers = {"بله", "آره", "اره", "دارم", "yes", "y"}
-        if answer in no_answers:
+        normalized = answer.replace(" ", "").replace("،", "").replace(".", "")
+        is_no = answer in no_answers or any(
+            phrase.replace(" ", "") in normalized
+            for phrase in ("درد ندارم", "هیچ دردی ندارم", "هیچ مشکلی ندارم", "بدون درد", "no pain")
+        )
+        is_yes = answer in yes_answers or (
+            any(word in answer for word in ("درد دارم", "درد میکنه", "درد می‌کند", "آسیب دیدم"))
+            and not is_no
+        )
+        if is_no:
             await state.clear()
             return await m.answer(
                 "✅ ثبت شد؛ در حال حاضر دردی گزارش نکردی. هر زمان خواستی می‌توانی از منوی اصلی ادامه بدهی.",
                 reply_markup=kb(show_coach_entry=is_coach(m.from_user.id)),
             )
-        if answer in yes_answers:
+        if is_yes:
             await state.set_state(PainFollowupForm.details)
             return await m.answer(
                 "لطفاً در یک پیام بنویس: محل دقیق درد، آیا همین الان هم وجود دارد، "
@@ -378,11 +387,9 @@ async def main():
         p["safety_context"] = analyze_training_safety(
             p.get("limitations"), p.get("medication"), p.get("training_history")
         )
-        if p["safety_context"].get("needs_clarification"):
-            return await m.answer(
-                "محل درد هنوز مشخص نیست. لطفاً دقیق‌تر بگو کدام بخش بدن درد می‌کند "
-                "و آیا درد در حالت استراحت هم وجود دارد."
-            )
+        # The athlete has supplied a free-text pain report; do not loop on a
+        # keyword-based region parser. The revision prompt must preserve uncertainty
+        # rather than inventing a diagnosis or assuming a movement is safe.
         await m.answer("اطلاعات درد دریافت شد؛ در حال بازبینی برنامه و جایگزینی حرکات نامناسب... ⏳")
         original_plan = data.get("pain_original_plan") or ""
         coach_id = data.get("pain_coach_id")
