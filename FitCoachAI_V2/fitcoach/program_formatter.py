@@ -321,7 +321,8 @@ def format_workout_plan(payload: Any, profile: Dict[str, Any] | None = None) -> 
             ex_name = _clean(exercise.get("name"), "نام حرکت", max_length=120)
             sets = _clean(exercise.get("sets"), "ست", max_length=30)
             reps = _clean(exercise.get("reps"), "تکرار", max_length=40)
-            rest = f"{_number(exercise.get('rest'), 'استراحت (ثانیه)', 30, 600)} ثانیه"
+            rest_seconds = _number(exercise.get("rest"), "استراحت (ثانیه)", 30, 600)
+            rest = f"{str(rest_seconds).translate(str.maketrans('0123456789', '۰۱۲۳۴۵۶۷۸۹'))} ثانیه"
             rir = _clean(exercise.get("rir"), "RIR", required=False, max_length=30)
             note = _clean(exercise.get("note"), "نکته اجرا", required=False, max_length=220)
             lines.append(f"{ex_index}. {ex_name}")
