@@ -113,5 +113,15 @@ class WorkoutFormatterTests(unittest.TestCase):
         with self.assertRaisesRegex(WorkoutFormatError, "ممنوع"):
             validate_workout_plan(VALID, profile)
 
+
+    def test_rejects_multiple_blocked_patterns(self):
+        from fitcoach.program_formatter import validate_workout_plan
+        profile = {
+            "days": 1,
+            "safety_context": {"blocked_patterns": ["squat", "hinge"]},
+        }
+        with self.assertRaisesRegex(WorkoutFormatError, "ممنوع"):
+            validate_workout_plan(VALID, profile)
+
 if __name__ == "__main__":
     unittest.main()
