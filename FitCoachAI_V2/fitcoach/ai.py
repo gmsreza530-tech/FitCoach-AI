@@ -407,13 +407,13 @@ def ask(
                     and "json_validate_failed" in error_text
                     and attempt == 0
                 ):
-                    # Do not repeat the same strict schema after the provider rejects it.
-                    # Recover in JSON-object mode, then rely on the existing local
-                    # structural, semantic, and safety validators before persistence.
-                    fallback_response_format = {"type": "json_object"}
+                    # Groq has rejected both strict schema and JSON-object modes.
+                    # Retry without provider-side response formatting. The caller's
+                    # local JSON parser, workout validator, and safety checks remain
+                    # mandatory before any plan can be saved or delivered.
                     logger.warning(
-                        "Groq rejected strict workout structured output; retrying once "
-                        "with json_object mode and local validation"
+                        "Groq rejected constrained workout JSON; retrying once without "
+                        "response_format and with local validation"
                     )
                     messages.append({
                         "role": "system",
@@ -442,7 +442,6 @@ def ask(
                         messages=messages,
                         temperature=0.1,
                         max_tokens=output_tokens,
-                        response_format=fallback_response_format,
                     )
                 else:
                     is_tpm_limit = (
