@@ -89,7 +89,7 @@ class WorkoutQualityTests(unittest.TestCase):
         profile = {"days": "۴", "experience": "متوسط"}
         plan["weekly_schedule"] = [dict(plan["weekly_schedule"][0]) for _ in range(4)]
         plan["weekly_schedule"][0]["exercises"] = plan["weekly_schedule"][0]["exercises"][:1]
-        with self.assertRaisesRegex(WorkoutFormatError, "بین ۴ تا ۱۰ حرکت"):
+        with self.assertRaisesRegex(WorkoutFormatError, "بین 4 تا ۱۰ حرکت"):
             validate_workout_plan(plan, profile)
 
     def test_regular_four_day_plan_requires_major_muscle_coverage(self):
@@ -102,6 +102,12 @@ class WorkoutQualityTests(unittest.TestCase):
     def test_health_flags_require_review(self):
         warnings = validate_workout_plan(make_plan(), {"limitations": "آسیب زانو"})
         self.assertTrue(any("محدودیت پزشکی" in item for item in warnings))
+
+    def test_limitation_alone_does_not_bypass_session_quality_gate(self):
+        plan = make_plan()
+        plan["weekly_schedule"][0]["exercises"] = plan["weekly_schedule"][0]["exercises"][:1]
+        with self.assertRaisesRegex(WorkoutFormatError, "بین 3 تا ۱۰ حرکت"):
+            validate_workout_plan(plan, {"limitations": "زانو درد"})
 
     def test_blocked_pattern_is_hard_rejected(self):
         profile = {"safety_context": {"blocked_patterns": ["horizontal_push"]}}
