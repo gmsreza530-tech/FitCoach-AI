@@ -407,18 +407,34 @@ def ask(
                     and "json_validate_failed" in error_text
                     and attempt == 0
                 ):
+                    # Do not repeat the same strict schema after the provider rejects it.
+                    # Recover in JSON-object mode, then rely on the existing local
+                    # structural, semantic, and safety validators before persistence.
+                    fallback_response_format = {"type": "json_object"}
                     logger.warning(
-                        "Groq returned invalid workout JSON; retrying once with stricter JSON instructions"
+                        "Groq rejected strict workout structured output; retrying once "
+                        "with json_object mode and local validation"
                     )
                     messages.append({
                         "role": "system",
                         "content": (
-                            "خروجی قبلی از نظر نحو JSON نامعتبر بود و توسط سرویس رد شد. "
-                            "اکنون کل پاسخ را از ابتدا به‌صورت یک JSON کاملاً معتبر تولید کن. "
-                            "هر عضو آرایه weekly_schedule باید یک شیء مستقل باشد و با { شروع و با } تمام شود. "
-                            "بین اعضای آرایه فقط ویرگول قرار بده؛ کلید یا مقدار بدون آکولاد ننویس. "
-                            "تمام رشته‌ها را داخل کوتیشن دوتایی قرار بده؛ از کامای اضافه در انتهای فهرست‌ها استفاده نکن. "
-                            "هیچ متن، توضیح یا Markdown خارج از شیء JSON ننویس و تمام فیلدهای ساختار درخواستی را حفظ کن."
+                            "خروجی قبلی توسط سرویس رد شد. اکنون کل پاسخ را از ابتدا "
+                            "به‌صورت یک شیء JSON معتبر تولید کن. "
+                            "ساختار و نام تمام کلیدها باید دقیقاً مطابق الگوی زیر باشد: "
+                            '{"title":"عنوان","goal":"هدف","warmup":"گرم‌کردن",'
+                            '"weekly_schedule":[{"day":"روز اول","focus":"تمرکز",'
+                            '"exercises":[{"name":"نام حرکت","movement_pattern":"horizontal_push",'
+                            '"muscle_groups":["chest"],"skill_level":"beginner",'
+                            '"sets":3,"reps":"۸ تا ۱۲","rest":90,"rir":2,"note":"نکته"}],'
+                            '"note":"نکته روز"}],"cooldown":"سردکردن",'
+                            '"general_notes":["نکته"],"medical_cautions":["هشدار"],'
+                            '"adaptation_notes":["توضیح مستند درباره سوابق"]}. '
+                            "تمام کلیدها و رشته‌ها باید داخل کوتیشن دوتایی باشند. "
+                            "weekly_schedule باید دقیقاً تعداد جلسات خواسته‌شده را داشته باشد. "
+                            "تمام فیلدهای هر حرکت و تمام فیلدهای ریشه را درج کن؛ "
+                            "آرایه‌ها و اشیا را با کاما و آکولاد صحیح ببند. "
+                            "هیچ متن، توضیح یا Markdown خارج از JSON ننویس. "
+                            "اطلاعات پروفایل و محدودیت‌های ایمنی پیام‌های سیستم را رعایت کن."
                         ),
                     })
                     response = client.chat.completions.create(
@@ -426,7 +442,7 @@ def ask(
                         messages=messages,
                         temperature=0.1,
                         max_tokens=output_tokens,
-                        response_format=workout_response_format,
+                        response_format=fallback_response_format,
                     )
                 else:
                     is_tpm_limit = (
