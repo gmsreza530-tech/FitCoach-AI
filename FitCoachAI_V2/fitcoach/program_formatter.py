@@ -112,6 +112,12 @@ def validate_workout_plan(payload: Any, profile: Dict[str, Any] | None = None) -
     """
     data = _extract_json(payload)
     profile = profile or {}
+    safety_context = profile.get("safety_context") or {}
+    if safety_context.get("pain_signal") and safety_context.get("needs_clarification"):
+        raise WorkoutFormatError(
+            "محل درد یا وضعیت آن مشخص نیست؛ برای جلوگیری از پیشنهاد حرکت نامناسب، "
+            "برنامه خودکار ساخته نشد. محل دقیق درد و وضعیت فعلی آن باید روشن شود."
+        )
     adaptation_notes = data.get("adaptation_notes")
     if not isinstance(adaptation_notes, list) or not 1 <= len(adaptation_notes) <= 5:
         raise WorkoutFormatError(
