@@ -139,8 +139,18 @@ def validate_workout_plan(payload: Any, profile: Dict[str, Any] | None = None) -
         day_name = _clean(day.get("day") or f"روز {day_index}", "نام روز", max_length=80)
         focus = _clean(day.get("focus"), "تمرکز روز", required=False, max_length=140).lower()
         exercises = day.get("exercises")
-        if not isinstance(exercises, list) or not 1 <= len(exercises) <= 15:
-            raise WorkoutFormatError(f"روز «{day_name}» باید حداقل یک و حداکثر ۱۵ حرکت داشته باشد.")
+        safety_context = profile.get("safety_context") or {}
+        # A recorded limitation alone must not disable the session-quality gate.
+        # Only an explicit safety escalation permits a reduced exercise count.
+        review_required = bool(safety_context.get("requires_coach_review"))
+        minimum_exercises = 4 if expected_days is not None and expected_days >= 3 else 3
+        if review_required:
+            minimum_exercises = 1
+        if not isinstance(exercises, list) or not minimum_exercises <= len(exercises) <= 10:
+            raise WorkoutFormatError(
+                f"روز «{day_name}» برای این پروفایل باید بین {minimum_exercises} تا ۱۰ حرکت داشته باشد؛ "
+                "برنامه تک‌حرکتی یا بیش‌ازحد شلوغ قابل ارسال نیست."
+            )
 
         seen_names = set()
         day_patterns: List[str] = []
@@ -200,6 +210,16 @@ def validate_workout_plan(payload: Any, profile: Dict[str, Any] | None = None) -
             raise WorkoutFormatError(f"روز «{day_name}» با تمرکز Pull شامل حرکت فشاری است.")
         if focus_is_pull and day_patterns.count("vertical_pull") > 1:
             warnings.append(f"در «{day_name}» بیش از یک حرکت کشش عمودی وجود دارد؛ تنوع و هم‌پوشانی بررسی شود.")
+
+    safety_context = profile.get("safety_context") or {}
+    if expected_days is not None and expected_days >= 3 and not safety_context.get("requires_coach_review"):
+        required_muscles = {"chest", "back", "shoulders", "quadriceps", "hamstrings", "glutes", "core"}
+        missing_muscles = sorted(required_muscles - set(weekly_sets))
+        if missing_muscles:
+            raise WorkoutFormatError(
+                "پوشش هفتگی عضلات اصلی ناقص است؛ این گروه‌ها در برنامه دیده نمی‌شوند: "
+                + ", ".join(missing_muscles)
+            )
 
     high_volume = [f"{muscle}: {sets} ست" for muscle, sets in weekly_sets.items() if sets > 20]
     if high_volume:
