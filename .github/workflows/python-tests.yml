@@ -1,0 +1,39 @@
+name: FitCoach AI tests
+
+on:
+  pull_request:
+    paths:
+      - "FitCoachAI_V2/**"
+      - ".github/workflows/python-tests.yml"
+  push:
+    branches: [main]
+    paths:
+      - "FitCoachAI_V2/**"
+      - ".github/workflows/python-tests.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: FitCoachAI_V2
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: FitCoachAI_V2/requirements.txt
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Run unit tests
+        env:
+          PYTHONPATH: .
+          BOT_TOKEN: "test-token"
+          GROQ_API_KEY: "test-key"
+        run: python -m unittest discover -s tests -v

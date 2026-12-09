@@ -382,14 +382,25 @@ async def main():
         if not p:
             await state.clear()
             return await m.answer("پروفایل پیدا نشد؛ ابتدا پروفایل ورزشی را تکمیل کن.", reply_markup=kb())
+        data = await state.get_data()
+        earlier_report = str(data.get("pain_report") or "").strip()
+        if earlier_report:
+            pain_report = earlier_report + "\nتوضیح تکمیلی ورزشکار: " + pain_report
+
         previous_limitations = str(p.get("limitations") or "").strip()
         p["limitations"] = (previous_limitations + "\nدرد فعلی گزارش‌شده پس از تولید برنامه: " + pain_report).strip()
         p["safety_context"] = analyze_training_safety(
             p.get("limitations"), p.get("medication"), p.get("training_history")
         )
-        # The athlete has supplied a free-text pain report; do not loop on a
-        # keyword-based region parser. The revision prompt must preserve uncertainty
-        # rather than inventing a diagnosis or assuming a movement is safe.
+        # Unknown pain location must be clarified before any exercise substitution.
+        # Keep the original plan untouched and preserve the full report in FSM data.
+        if p["safety_context"].get("pain_signal") and p["safety_context"].get("needs_clarification"):
+            await state.update_data(pain_report=pain_report)
+            return await m.answer(
+                "برای اینکه حرکت نامناسب پیشنهاد ندهم، محل درد را دقیق‌تر مشخص کن: "
+                "شانه، زانو، کمر، آرنج، مچ، لگن یا ناحیه دیگری؟ "
+                "اگر چند ناحیه درگیر است، همه را بنویس."
+            )
         await m.answer("اطلاعات درد دریافت شد؛ در حال بازبینی برنامه و جایگزینی حرکات نامناسب... ⏳")
         original_plan = data.get("pain_original_plan") or ""
         coach_id = data.get("pain_coach_id")

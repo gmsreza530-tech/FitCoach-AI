@@ -18,6 +18,8 @@ BACK_WORDS = ("کمر", "ستون فقرات", "lower back", "spine")
 ELBOW_WORDS = ("آرنج", "elbow")
 WRIST_WORDS = ("مچ", "wrist")
 HIP_WORDS = ("لگن", "hip")
+ANKLE_FOOT_WORDS = ("مچ پا", "قوزک", "ankle", "foot")
+NECK_WORDS = ("گردن", "neck")
 
 
 def _text(value: Any) -> str:
@@ -46,30 +48,35 @@ def analyze_training_safety(
     needs_clarification = False
 
     if has_pain_signal:
+        # Detect every declared region, not only the first one. A multi-region
+        # report must combine restrictions rather than silently dropping areas.
+        detected: List[tuple[str, set[str], str]] = []
         if _contains_any(pain_context, SHOULDER_WORDS):
-            region = "shoulder"
-            blocked_patterns = sorted(PUSH_PULL_PATTERNS)
-            reason = "در سوابق، درد یا ناراحتی ناحیه شانه/سرشانه ثبت شده است."
-        elif _contains_any(pain_context, KNEE_WORDS):
-            region = "knee"
-            blocked_patterns = ["squat", "lunge", "power"]
-            reason = "در سوابق، درد یا ناراحتی زانو ثبت شده است."
-        elif _contains_any(pain_context, BACK_WORDS):
-            region = "back"
-            blocked_patterns = ["hinge", "squat", "carry", "power"]
-            reason = "در سوابق، درد یا ناراحتی کمر/پشت ثبت شده است."
-        elif _contains_any(pain_context, ELBOW_WORDS):
-            region = "elbow"
-            blocked_patterns = sorted(PUSH_PULL_PATTERNS)
-            reason = "در سوابق، درد یا ناراحتی آرنج ثبت شده است."
-        elif _contains_any(pain_context, WRIST_WORDS):
-            region = "wrist"
-            blocked_patterns = sorted(PUSH_PULL_PATTERNS)
-            reason = "در سوابق، درد یا ناراحتی مچ ثبت شده است."
-        elif _contains_any(pain_context, HIP_WORDS):
-            region = "hip"
-            blocked_patterns = ["squat", "hinge", "lunge", "power"]
-            reason = "در سوابق، درد یا ناراحتی لگن/ران ثبت شده است."
+            detected.append(("shoulder", PUSH_PULL_PATTERNS, "شانه/سرشانه"))
+        if _contains_any(pain_context, KNEE_WORDS):
+            detected.append(("knee", {"squat", "lunge", "power"}, "زانو"))
+        if _contains_any(pain_context, BACK_WORDS):
+            detected.append(("back", {"hinge", "squat", "carry", "power"}, "کمر/پشت"))
+        if _contains_any(pain_context, ELBOW_WORDS):
+            detected.append(("elbow", PUSH_PULL_PATTERNS, "آرنج"))
+        if _contains_any(pain_context, ANKLE_FOOT_WORDS):
+            detected.append(("ankle_foot", {"squat", "lunge", "power", "carry"}, "مچ پا/پا"))
+        wrist_context = pain_context.replace("مچ پا", "")
+        if _contains_any(wrist_context, WRIST_WORDS):
+            detected.append(("wrist", PUSH_PULL_PATTERNS, "مچ دست"))
+        if _contains_any(pain_context, HIP_WORDS):
+            detected.append(("hip", {"squat", "hinge", "lunge", "power"}, "لگن"))
+        if _contains_any(pain_context, NECK_WORDS):
+            detected.append(("neck", PUSH_PULL_PATTERNS | {"carry", "power"}, "گردن"))
+
+        if detected:
+            region = detected[0][0] if len(detected) == 1 else [item[0] for item in detected]
+            combined = set()
+            for _, patterns, _ in detected:
+                combined.update(patterns)
+            blocked_patterns = sorted(combined)
+            labels = "، ".join(item[2] for item in detected)
+            reason = f"درد یا ناراحتی در ناحیه {labels} گزارش شده است؛ محدودیت‌ها به‌صورت محافظه‌کارانه ترکیب شدند."
         else:
             needs_clarification = True
             reason = "درد یا ناراحتی ثبت شده اما محل آن مشخص نیست؛ پیش از طراحی برنامه باید محل و وضعیت آن روشن شود."

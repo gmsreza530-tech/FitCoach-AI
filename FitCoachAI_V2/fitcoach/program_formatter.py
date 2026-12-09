@@ -112,6 +112,12 @@ def validate_workout_plan(payload: Any, profile: Dict[str, Any] | None = None) -
     """
     data = _extract_json(payload)
     profile = profile or {}
+    safety_context = profile.get("safety_context") or {}
+    if safety_context.get("pain_signal") and safety_context.get("needs_clarification"):
+        raise WorkoutFormatError(
+            "محل درد یا وضعیت آن مشخص نیست؛ برای جلوگیری از پیشنهاد حرکت نامناسب، "
+            "برنامه خودکار ساخته نشد. محل دقیق درد و وضعیت فعلی آن باید روشن شود."
+        )
     adaptation_notes = data.get("adaptation_notes")
     if not isinstance(adaptation_notes, list) or not 1 <= len(adaptation_notes) <= 5:
         raise WorkoutFormatError(
@@ -178,7 +184,7 @@ def validate_workout_plan(payload: Any, profile: Dict[str, Any] | None = None) -
             sets = _number(exercise.get("sets"), "ست", 1, 6)
             _clean(exercise.get("reps"), "تکرار", max_length=40)
             rest = _number(exercise.get("rest"), "استراحت (ثانیه)", 30, 600)
-            _ = rest
+            exercise["rest"] = rest
             if exercise.get("rir") not in (None, ""):
                 _number(exercise.get("rir"), "RIR", 0, 5)
 
@@ -315,7 +321,8 @@ def format_workout_plan(payload: Any, profile: Dict[str, Any] | None = None) -> 
             ex_name = _clean(exercise.get("name"), "نام حرکت", max_length=120)
             sets = _clean(exercise.get("sets"), "ست", max_length=30)
             reps = _clean(exercise.get("reps"), "تکرار", max_length=40)
-            rest = _clean(exercise.get("rest"), "استراحت", max_length=40)
+            rest_seconds = _number(exercise.get("rest"), "استراحت (ثانیه)", 30, 600)
+            rest = f"{str(rest_seconds).translate(str.maketrans('0123456789', '۰۱۲۳۴۵۶۷۸۹'))} ثانیه"
             rir = _clean(exercise.get("rir"), "RIR", required=False, max_length=30)
             note = _clean(exercise.get("note"), "نکته اجرا", required=False, max_length=220)
             lines.append(f"{ex_index}. {ex_name}")
