@@ -27,6 +27,7 @@ class CheckinForm(StatesGroup): sleep=State(); energy=State(); soreness=State();
 class DeleteForm(StatesGroup): confirm=State()
 class BodyPhotoForm(StatesGroup): consent=State(); view=State(); photo=State()
 class ExtendedMeasurementForm(StatesGroup): hip=State(); shoulder=State(); forearm=State(); calf=State(); neck=State()
+class PainFollowupForm(StatesGroup): confirm=State(); details=State()
 
 def split_telegram_text(text, limit=3900):
     """Split long plain-text replies without dropping content."""
@@ -212,7 +213,7 @@ async def main():
         keys=[("نام","name"),("سن","age"),("قد","height"),("وزن","weight"),("هدف","goal"),("سابقه","experience"),("تجهیزات","equipment"),("جلسات","days"),("ریکاوری","recovery"),("محدودیت‌ها","limitations"),("دارو","medication"),("توضیحات","notes")]
         await m.answer("👤 پروفایل:\n"+"\n".join(f"{a}: {p.get(b) or '—'}" for a,b in keys))
 
-    async def generate(m,kind,question):
+    async def generate(m,kind,question,state=None):
         p=profile(m.from_user.id)
         if not p: return await m.answer("ابتدا پروفایل را تکمیل کن.")
         visual_assessment = latest_body_assessment(m.from_user.id)
@@ -225,12 +226,8 @@ async def main():
             safety = analyze_training_safety(
                 p.get("limitations"), p.get("medication"), p.get("training_history")
             )
-            if safety["needs_clarification"]:
-                return await m.answer(
-                    "⛔ قبل از ساخت برنامه باید وضعیت درد/ناراحتی روشن شود. "
-                    "لطفاً مشخص کن درد دقیقاً کدام ناحیه بدن است و آیا اکنون هم وجود دارد؟ "
-                    "تا روشن‌شدن موضوع، برنامه جدید تولید نمی‌کنم."
-                )
+            # Pain follow-up is handled after the initial plan is delivered.
+            # Keep safety context available to the model without blocking generation here.
             p["safety_context"] = safety
         if kind == "workout" and _profile_days(p) is None:
             return await m.answer(
@@ -324,10 +321,129 @@ async def main():
                 except: pass
         else:
             await send_long_text(m, answer)
+            if kind == "workout" and status == "approved" and state is not None:
+                await state.clear()
+                await state.update_data(
+                    pain_program_id=pid,
+                    pain_original_plan=answer,
+                    pain_coach_id=coach_id,
+                    pain_original_request=question,
+                )
+                await state.set_state(PainFollowupForm.confirm)
+                await m.answer(
+                    "🩺 یک بررسی کوتاه ایمنی: آیا در حال حاضر هنگام تمرین یا در زندگی روزمره "
+                    "درد یا ناراحتی جسمی داری؟\n"
+                    "اگر نداری بنویس «خیر»؛ اگر داری بنویس «بله»."
+                )
     @dp.message(F.text=="🏋️ برنامه تمرین")
-    async def workout(m): await generate(m,"workout","برنامه تمرینی هفتگی شخصی‌سازی‌شده با جزئیات روزها، حرکت، ست، تکرار، استراحت، RIR و نکات فرم اجرا طراحی کن. محدودیت‌های پزشکی را در نظر بگیر.")
+    async def workout(m, state: FSMContext):
+        await generate(m,"workout","برنامه تمرینی هفتگی شخصی‌سازی‌شده با جزئیات روزها، حرکت، ست، تکرار، استراحت، RIR و نکات فرم اجرا طراحی کن. محدودیت‌های پزشکی را در نظر بگیر.",state)
     @dp.message(F.text=="🥗 راهنمای تغذیه")
     async def food(m): await generate(m,"nutrition","راهنمای تغذیه عمومی و قابل اجرا برای هدف من بده؛ نمونه وعده و منابع پروتئین ارائه کن. رژیم افراطی نده.")
+
+
+    @dp.message(PainFollowupForm.confirm, F.text)
+    async def pain_followup_confirm(m: Message, state: FSMContext):
+        answer = (m.text or "").strip().lower()
+        no_answers = {"خیر", "نه", "ندارم", "درد ندارم", "هیچ", "no", "nope"}
+        yes_answers = {"بله", "آره", "اره", "دارم", "yes", "y"}
+        if answer in no_answers:
+            await state.clear()
+            return await m.answer(
+                "✅ ثبت شد؛ در حال حاضر دردی گزارش نکردی. هر زمان خواستی می‌توانی از منوی اصلی ادامه بدهی.",
+                reply_markup=kb(show_coach_entry=is_coach(m.from_user.id)),
+            )
+        if answer in yes_answers:
+            await state.set_state(PainFollowupForm.details)
+            return await m.answer(
+                "لطفاً در یک پیام بنویس: محل دقیق درد، آیا همین الان هم وجود دارد، "
+                "از چه زمانی شروع شده و شدت آن از ۱ تا ۱۰ چقدر است. "
+                "اگر حرکت خاصی درد را ایجاد می‌کند، نام آن حرکت را هم بگو."
+            )
+        await m.answer("لطفاً فقط «بله» یا «خیر» پاسخ بده.")
+
+    @dp.message(PainFollowupForm.details, F.text)
+    async def pain_followup_details(m: Message, state: FSMContext):
+        pain_report = (m.text or "").strip()[:900]
+        if len(pain_report) < 4:
+            return await m.answer("لطفاً محل درد و وضعیت فعلی آن را با جزئیات بیشتری توضیح بده.")
+        data = await state.get_data()
+        uid = m.from_user.id
+        p = profile(uid)
+        if not p:
+            await state.clear()
+            return await m.answer("پروفایل پیدا نشد؛ ابتدا پروفایل ورزشی را تکمیل کن.", reply_markup=kb())
+        previous_limitations = str(p.get("limitations") or "").strip()
+        p["limitations"] = (previous_limitations + "\nدرد فعلی گزارش‌شده پس از تولید برنامه: " + pain_report).strip()
+        p["safety_context"] = analyze_training_safety(
+            p.get("limitations"), p.get("medication"), p.get("training_history")
+        )
+        if p["safety_context"].get("needs_clarification"):
+            return await m.answer(
+                "محل درد هنوز مشخص نیست. لطفاً دقیق‌تر بگو کدام بخش بدن درد می‌کند "
+                "و آیا درد در حالت استراحت هم وجود دارد."
+            )
+        await m.answer("اطلاعات درد دریافت شد؛ در حال بازبینی برنامه و جایگزینی حرکات نامناسب... ⏳")
+        original_plan = data.get("pain_original_plan") or ""
+        coach_id = data.get("pain_coach_id")
+        pid = data.get("pain_program_id")
+        revision_request = (
+            "برنامه تمرینی موجود را با توجه به گزارش درد جدید ورزشکار بازبینی و اصلاح کن.\n"
+            "برنامه قبلی:\n" + original_plan + "\n\n"
+            "گزارش جدید ورزشکار درباره درد:\n" + pain_report + "\n\n"
+            "الزامات: ساختار هفتگی و تعداد جلسات برنامه قبلی را حفظ کن؛ "
+            "حرکت‌ها یا الگوهایی را که ممکن است ناحیه دردناک را تحریک کنند حذف یا با گزینه مناسب‌تر جایگزین کن؛ "
+            "برای حرکت جایگزین، ست، تکرار، استراحت و RIR مشخص کن؛ "
+            "درد را تشخیص پزشکی نده و توصیه به تمرین از میان درد نکن. "
+            "اگر اطلاعات برای انتخاب ایمن کافی نیست، به‌جای حدس‌زدن، در توضیحات برنامه محدودیت را روشن کن. "
+            "خروجی باید برنامه کامل و معتبر در قالب JSON استاندارد برنامه تمرینی باشد."
+        )
+        revised = None
+        validation_error = None
+        for attempt in range(2):
+            prompt = revision_request
+            if validation_error:
+                prompt += "\nخروجی قبلی این خطای اعتبارسنجی را داشت: " + validation_error + ". کل برنامه را اصلاح و JSON معتبر تولید کن."
+            try:
+                raw = await asyncio.to_thread(
+                    ask, p, prompt, coach_id, output_format="workout_json"
+                )
+                validate_workout_plan(raw, p)
+                revised = format_workout_plan(raw, p)
+                break
+            except WorkoutFormatError as exc:
+                validation_error = str(exc)
+            except Exception as exc:
+                print(f"Pain-based workout revision provider failure: {type(exc).__name__}: {exc}")
+                await state.clear()
+                return await m.answer(
+                    "بازبینی هوش مصنوعی انجام نشد؛ برنامه قبلی دست‌نخورده باقی ماند. "
+                    "چند دقیقه بعد دوباره تلاش کن یا با مربی بررسی کن.",
+                    reply_markup=kb(show_coach_entry=is_coach(uid)),
+                )
+        if revised is None:
+            await state.clear()
+            return await m.answer(
+                "نسخه اصلاح‌شده از اعتبارسنجی برنامه عبور نکرد؛ برنامه قبلی تغییر نکرده است. "
+                "گزارش خطا برای بررسی فنی لازم است.",
+                reply_markup=kb(show_coach_entry=is_coach(uid)),
+            )
+        if not update_program_content(pid, uid, revised, pain_report):
+            await state.clear()
+            return await m.answer(
+                "نسخه اصلاح‌شده تولید شد اما ذخیره آن در پرونده برنامه انجام نشد؛ "
+                "برنامه قبلی حفظ شده است. لطفاً با پشتیبانی تماس بگیر.",
+                reply_markup=kb(show_coach_entry=is_coach(uid)),
+            )
+        await state.clear()
+        await m.answer("✅ برنامه با توجه به درد گزارش‌شده بازبینی شد. نسخه اصلاح‌شده:")
+        await send_long_text(m, revised)
+        await m.answer(
+            "اگر درد شدید، ناگهانی، رو به تشدید یا همراه با تورم/بی‌حسی است، تمرین را متوقف کن "
+            "و برای ارزیابی به متخصص سلامت مراجعه کن. این بازبینی جایگزین تشخیص پزشکی نیست.",
+            reply_markup=kb(show_coach_entry=is_coach(uid)),
+        )
+
 
     async def process_coach_message(m: Message):
         uid = m.from_user.id
