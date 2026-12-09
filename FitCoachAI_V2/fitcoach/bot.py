@@ -745,7 +745,7 @@ async def main():
             await send_long_text(m, f"#{x['id']} ورزشکار {x['athlete_id']} | {x['kind']}\\n{x['content']}\\nبرای تأیید: /approve {x['id']}\\nبرای رد: /reject {x['id']} دلیل")
 
     @dp.message(Command("approve"))
-    async def approve_cmd(m):
+    async def approve_cmd(m, state: FSMContext):
         if not is_coach(m.from_user.id): return await m.answer("⛔ این فرمان فقط برای مربی مجاز است.")
         try: pid=int(m.text.split()[1])
         except: return await m.answer("فرمت: /approve ID")
@@ -756,8 +756,25 @@ async def main():
         try:
             for chunk in split_telegram_text(f"✅ برنامه #{pid} توسط مربی تأیید شد:\\n{x['content']}"):
                 await bot.send_message(x["athlete_id"], chunk)
-        except Exception:
-            pass
+            if x.get("kind") == "workout":
+                athlete_state = await dp.fsm.get_context(
+                    bot=bot, chat_id=int(x["athlete_id"]), user_id=int(x["athlete_id"])
+                )
+                await athlete_state.clear()
+                await athlete_state.update_data(
+                    pain_program_id=pid,
+                    pain_original_plan=x["content"],
+                    pain_coach_id=x["coach_id"],
+                    pain_original_request=x.get("request") or "",
+                )
+                await athlete_state.set_state(PainFollowupForm.confirm)
+                await bot.send_message(
+                    x["athlete_id"],
+                    "🩺 یک بررسی کوتاه ایمنی: آیا در حال حاضر هنگام تمرین یا در زندگی روزمره "
+                    "درد یا ناراحتی جسمی داری؟\\nاگر نداری بنویس «خیر»؛ اگر داری بنویس «بله»."
+                )
+        except Exception as exc:
+            print(f"Post-approval athlete notification failed: {type(exc).__name__}: {exc}")
         await m.answer("برنامه تأیید شد.")
 
     @dp.message(Command("reject"))
