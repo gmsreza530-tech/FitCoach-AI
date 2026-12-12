@@ -376,7 +376,7 @@ def ask(
     messages.append({"role": "user", "content": question[:2200]})
 
     try:
-        client = Groq(api_key=GROQ_API_KEY)
+        client = Groq(api_key=GROQ_API_KEY, max_retries=0, timeout=45.0)
         answer_parts: List[str] = []
         # JSON must be emitted as one complete document. Concatenating a
         # truncated JSON prefix with a second completion corrupts the payload.
@@ -487,10 +487,20 @@ def ask(
 
             choice = response.choices[0]
             part = (choice.message.content or "").strip()
+            finish_reason = getattr(choice, "finish_reason", None)
+            if output_format == "workout_json":
+                usage = getattr(response, "usage", None)
+                logger.info(
+                    "Workout generation response: model=%s finish_reason=%s content_chars=%d prompt_tokens=%s completion_tokens=%s",
+                    GROQ_MODEL, finish_reason, len(part),
+                    getattr(usage, "prompt_tokens", None),
+                    getattr(usage, "completion_tokens", None),
+                )
+                if finish_reason == "length":
+                    logger.warning("Workout JSON output reached the provider token limit; local validation will reject incomplete output")
             if part:
                 answer_parts.append(part)
 
-            finish_reason = getattr(choice, "finish_reason", None)
             if finish_reason != "length":
                 break
 
@@ -537,7 +547,11 @@ def ask(
         )
         if status_code == 429:
             raise AIServiceError(
-                "ظرفیت درخواست سرویس هوش مصنوعی موقتاً پر شده است؛ چند دقیقه بعد دوباره تلاش کن."
+                "محدودیت موقت درخواست سرویس هوش مصنوعی فعال شده است؛ کمی بعد دوباره تلاش کن."
+            ) from error
+        if status_code == 413:
+            raise AIServiceError(
+                "درخواست برنامه از محدودیت اندازه یا توکن سرویس بزرگ‌تر است؛ برنامه‌ای ذخیره یا ارسال نشد."
             ) from error
         if provider_code == "json_validate_failed" or "json_validate_failed" in str(error).lower():
             raise AIServiceError(
