@@ -83,6 +83,25 @@ class WorkoutFormatterTests(unittest.TestCase):
         result = format_workout_plan("```json\\n" + json.dumps(VALID, ensure_ascii=False) + "\\n```")
         self.assertIn("برنامه تمرینی FitCoach AI", result)
 
+    def test_json_parse_failure_logs_safe_diagnostics_without_payload(self):
+        import logging
+        from fitcoach.program_formatter import _extract_json
+        private_marker = "PRIVATE_ATHLETE_NOTE_123"
+        with self.assertLogs("fitcoach.program_formatter", level="WARNING") as captured:
+            with self.assertRaisesRegex(WorkoutFormatError, "قابل خواندن نیست"):
+                _extract_json('{"title": "' + private_marker + '",}')
+        joined = "\\n".join(captured.output)
+        self.assertIn("json_decode_error", joined)
+        self.assertIn("line=", joined)
+        self.assertNotIn(private_marker, joined)
+
+    def test_json_parse_failure_without_object_is_classified(self):
+        from fitcoach.program_formatter import _extract_json
+        with self.assertLogs("fitcoach.program_formatter", level="WARNING") as captured:
+            with self.assertRaisesRegex(WorkoutFormatError, "پیدا نشد"):
+                _extract_json("مدل به جای JSON متن معمولی برگرداند")
+        self.assertIn("object_not_found", "\\n".join(captured.output))
+
 
     def test_rejects_session_count_mismatch_with_profile(self):
         two_sessions = dict(VALID)
