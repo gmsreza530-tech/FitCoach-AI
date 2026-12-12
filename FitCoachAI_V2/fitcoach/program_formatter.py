@@ -2,9 +2,12 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 import unicodedata
 from typing import Any, Dict, List
+
+logger = logging.getLogger(__name__)
 
 MOVEMENT_PATTERNS = {
     "horizontal_push", "vertical_push", "horizontal_pull", "vertical_pull",
@@ -69,21 +72,43 @@ def _number(value: Any, field: str, low: int, high: int) -> int:
 
 
 def _extract_json(payload: Any) -> Dict[str, Any]:
+    """Extract one JSON object and log safe parser diagnostics, never raw content."""
     if isinstance(payload, dict):
         return payload
     if not isinstance(payload, str):
+        logger.warning(
+            "Workout JSON parse failed: reason=non_string_payload payload_type=%s",
+            type(payload).__name__,
+        )
         raise WorkoutFormatError("خروجی برنامه ساختار معتبری ندارد.")
+
     text = payload.strip()
-    text = re.sub(r"^\s*```(?:json)?\s*", "", text, flags=re.IGNORECASE)
-    text = re.sub(r"\s*```\s*$", "", text)
+    had_fence = bool(re.match(r"^\s*\x60\x60\x60(?:json)?\s*", text, flags=re.IGNORECASE))
+    text = re.sub(r"^\s*\x60\x60\x60(?:json)?\s*", "", text, flags=re.IGNORECASE)
+    text = re.sub(r"\s*\x60\x60\x60\s*$", "", text)
     start, end = text.find("{"), text.rfind("}")
     if start < 0 or end <= start:
+        logger.warning(
+            "Workout JSON parse failed: reason=object_not_found payload_chars=%d had_markdown_fence=%s starts_with_object=%s",
+            len(payload), had_fence, text.startswith("{"),
+        )
         raise WorkoutFormatError("ساختار JSON برنامه پیدا نشد.")
+    candidate = text[start:end + 1]
     try:
-        data = json.loads(text[start:end + 1])
+        data = json.loads(candidate)
     except json.JSONDecodeError as exc:
+        # Never log model output: it may contain private athlete information.
+        logger.warning(
+            "Workout JSON parse failed: reason=json_decode_error payload_chars=%d candidate_chars=%d line=%d column=%d position=%d decoder_message=%s had_prefix=%s had_suffix=%s",
+            len(payload), len(candidate), exc.lineno, exc.colno, exc.pos,
+            exc.msg[:120], bool(text[:start].strip()), bool(text[end + 1:].strip()),
+        )
         raise WorkoutFormatError("ساختار برنامه قابل خواندن نیست.") from exc
     if not isinstance(data, dict):
+        logger.warning(
+            "Workout JSON parse failed: reason=root_not_object payload_chars=%d",
+            len(payload),
+        )
         raise WorkoutFormatError("ریشه برنامه باید یک شیء JSON باشد.")
     return data
 
