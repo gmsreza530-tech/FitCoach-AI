@@ -376,7 +376,7 @@ def ask(
     messages.append({"role": "user", "content": question[:2200]})
 
     try:
-        client = Groq(api_key=GROQ_API_KEY, max_retries=0, timeout=45.0)
+        client = Groq(api_key=GROQ_API_KEY, max_retries=0 if output_format == "workout_json" else 2, timeout=45.0)
         answer_parts: List[str] = []
         # JSON must be emitted as one complete document. Concatenating a
         # truncated JSON prefix with a second completion corrupts the payload.
@@ -497,7 +497,8 @@ def ask(
                     getattr(usage, "completion_tokens", None),
                 )
                 if finish_reason == "length":
-                    logger.warning("Workout JSON output reached the provider token limit; local validation will reject incomplete output")
+                    logger.warning("Workout JSON output reached the provider token limit; rejecting incomplete output")
+                    raise AIServiceError("خروجی برنامه به سقف توکن رسید و ناقص ماند؛ برنامه‌ای ذخیره یا ارسال نشد. دوباره تلاش کن.")
             if part:
                 answer_parts.append(part)
 
@@ -535,6 +536,8 @@ def ask(
 
         return answer
 
+    except AIServiceError:
+        raise
     except Exception as error:
         # Provider bodies may contain personal/health data; log metadata only.
         status_code = getattr(error, "status_code", None)
