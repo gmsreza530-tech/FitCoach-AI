@@ -20,9 +20,11 @@ class WorkoutJsonGenerationTests(unittest.TestCase):
         )
 
         with patch.object(ai, "GROQ_API_KEY", "test-key"):
-            result = ai.ask({}, "برنامه تمرینی بساز", 123, output_format="workout_json")
+            with self.assertRaisesRegex(ai.AIServiceError, "به سقف توکن رسید"):
+                ai.ask({}, "برنامه تمرینی بساز", 123, output_format="workout_json")
 
-        self.assertEqual(result, '{"title":"incomplete"')
+        # A truncated JSON document must be rejected, never returned to the caller
+        # and never followed by a second completion that could corrupt the payload.
         self.assertEqual(groq_mock.return_value.chat.completions.create.call_count, 1)
         kwargs = groq_mock.return_value.chat.completions.create.call_args.kwargs
         self.assertEqual(kwargs["response_format"]["type"], "json_schema")
