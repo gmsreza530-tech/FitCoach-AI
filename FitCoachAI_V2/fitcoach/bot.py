@@ -252,8 +252,9 @@ async def main():
             answer = None
             validation_error = None
 
-            # One corrective retry is safer than exposing an incomplete plan.
-            for attempt in range(2):
+            # A second provider call can compound a Groq rate-limit or capacity error.
+            # Keep one generation attempt; local validation remains mandatory before save.
+            for attempt in range(1):
                 retry_question = question
                 if validation_error:
                     expected_sessions = p.get("days")
