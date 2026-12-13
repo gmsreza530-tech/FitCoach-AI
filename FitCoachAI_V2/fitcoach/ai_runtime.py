@@ -21,12 +21,13 @@ class AIRequestGate:
         if max_concurrency < 1 or max_pending < max_concurrency:
             raise ValueError("invalid AI gate capacity")
         self._semaphore = asyncio.Semaphore(max_concurrency)
+        self._workout_semaphore = asyncio.Semaphore(1)
         self._state_lock = asyncio.Lock()
         self._users_in_progress = set()
         self._pending = 0
         self._max_pending = max_pending
 
-    async def run(self, user_id, func, *args, **kwargs):
+    async def run(self, user_id, func, *args, serialize=False, **kwargs):
         user_id = int(user_id)
         async with self._state_lock:
             if user_id in self._users_in_progress:
@@ -38,6 +39,9 @@ class AIRequestGate:
 
         try:
             async with self._semaphore:
+                if serialize:
+                    async with self._workout_semaphore:
+                        return await asyncio.to_thread(partial(func, *args, **kwargs))
                 return await asyncio.to_thread(partial(func, *args, **kwargs))
         finally:
             async with self._state_lock:
@@ -50,5 +54,7 @@ class AIRequestGate:
 ai_request_gate = AIRequestGate(max_concurrency=2, max_pending=10)
 
 
-async def run_ai_for_user(user_id, func, *args, **kwargs):
-    return await ai_request_gate.run(user_id, func, *args, **kwargs)
+async def run_ai_for_user(user_id, func, *args, serialize=False, **kwargs):
+    return await ai_request_gate.run(
+        user_id, func, *args, serialize=serialize, **kwargs
+    )
