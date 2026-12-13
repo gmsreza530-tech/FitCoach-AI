@@ -32,19 +32,16 @@ class AIRequestGateTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_same_user_cannot_start_duplicate_ai_request(self):
         gate = AIRequestGate(max_concurrency=1, max_pending=3)
-        started = asyncio.Event()
-        release = asyncio.Event()
+        started = threading.Event()
+        release = threading.Event()
 
         def provider_call():
-            started_loop = asyncio.run_coroutine_threadsafe(started.set(), loop)
-            started_loop.result()
-            release_loop = asyncio.run_coroutine_threadsafe(release.wait(), loop)
-            release_loop.result()
+            started.set()
+            release.wait()
             return "ok"
 
-        loop = asyncio.get_running_loop()
         task = asyncio.create_task(gate.run(42, provider_call))
-        await started.wait()
+        self.assertTrue(await asyncio.to_thread(started.wait, 2))
         with self.assertRaises(AIRequestBusy):
             await gate.run(42, lambda: "duplicate")
         release.set()
@@ -52,17 +49,16 @@ class AIRequestGateTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_queue_capacity_is_bounded(self):
         gate = AIRequestGate(max_concurrency=1, max_pending=2)
-        started = asyncio.Event()
-        release = asyncio.Event()
+        started = threading.Event()
+        release = threading.Event()
 
         def provider_call():
-            asyncio.run_coroutine_threadsafe(started.set(), loop).result()
-            asyncio.run_coroutine_threadsafe(release.wait(), loop).result()
+            started.set()
+            release.wait()
             return "ok"
 
-        loop = asyncio.get_running_loop()
         first = asyncio.create_task(gate.run(1, provider_call))
-        await started.wait()
+        self.assertTrue(await asyncio.to_thread(started.wait, 2))
         second = asyncio.create_task(gate.run(2, lambda: "queued"))
         for _ in range(20):
             if gate._pending == 2:
