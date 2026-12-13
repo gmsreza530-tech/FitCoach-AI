@@ -278,6 +278,10 @@ async def main():
                     raw_answer = await run_ai_for_user(
                         uid, ask, p, retry_question, coach_id, serialize=True, output_format="workout_json"
                     )
+                except AIRequestBusy:
+                    return await m.answer("درخواست قبلی تو هنوز در حال پردازش است؛ لطفاً تا دریافت پاسخ صبر کن. سهمیه‌ای مصرف نشده است.")
+                except AIQueueFull:
+                    return await m.answer("تعداد درخواست‌های هم‌زمان زیاد است و صف موقتاً پر شده؛ چند دقیقه بعد دوباره تلاش کن. سهمیه‌ای مصرف نشده است.")
                 except Exception as exc:
                     print(f"Workout AI provider failure: {type(exc).__name__}: {exc}")
                     return await m.answer("سرویس هوش مصنوعی موقتاً پاسخ نداد. هیچ سهمیه‌ای مصرف نشد؛ چند دقیقه بعد دوباره تلاش کن.")
@@ -301,6 +305,10 @@ async def main():
         else:
             try:
                 answer=await run_ai_for_user(uid, ask, p, question, coach_id)
+            except AIRequestBusy:
+                return await m.answer("درخواست قبلی تو هنوز در حال پردازش است؛ لطفاً تا دریافت پاسخ صبر کن.")
+            except AIQueueFull:
+                return await m.answer("صف درخواست‌های هوش مصنوعی موقتاً پر است؛ چند دقیقه بعد دوباره تلاش کن.")
             except Exception as exc:
                 print(f"AI provider failure: {type(exc).__name__}: {exc}")
                 return await m.answer("سرویس هوش مصنوعی موقتاً پاسخ نداد. هیچ سهمیه‌ای مصرف نشد؛ چند دقیقه بعد دوباره تلاش کن.")
