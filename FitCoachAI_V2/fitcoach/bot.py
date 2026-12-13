@@ -9,6 +9,7 @@ from aiogram.fsm.storage.memory import MemoryStorage
 from fitcoach.config import BOT_TOKEN,COACH_IDS,ADMIN_IDS,APPROVAL_MODE,UPLOAD_DIR,SUBSCRIPTION_DAYS,SUBSCRIPTION_PLAN_LIMIT,FREE_MODE
 from fitcoach.db import *
 from fitcoach.ai import ask, analyze_body_photo
+from fitcoach.ai_runtime import run_ai_for_user, AIRequestBusy, AIQueueFull
 from fitcoach.program_formatter import format_workout_plan, validate_workout_plan, WorkoutFormatError, _profile_days
 from fitcoach.excel_import import import_excel
 from fitcoach.video_analysis import analyze_video
@@ -274,8 +275,8 @@ async def main():
                     )
 
                 try:
-                    raw_answer = await asyncio.to_thread(
-                        ask, p, retry_question, coach_id, output_format="workout_json"
+                    raw_answer = await run_ai_for_user(
+                        uid, ask, p, retry_question, coach_id, output_format="workout_json"
                     )
                 except Exception as exc:
                     print(f"Workout AI provider failure: {type(exc).__name__}: {exc}")
@@ -299,7 +300,7 @@ async def main():
                 )
         else:
             try:
-                answer=await asyncio.to_thread(ask,p,question,coach_id)
+                answer=await run_ai_for_user(uid, ask, p, question, coach_id)
             except Exception as exc:
                 print(f"AI provider failure: {type(exc).__name__}: {exc}")
                 return await m.answer("سرویس هوش مصنوعی موقتاً پاسخ نداد. هیچ سهمیه‌ای مصرف نشد؛ چند دقیقه بعد دوباره تلاش کن.")
@@ -424,8 +425,8 @@ async def main():
             if validation_error:
                 prompt += "\nخروجی قبلی این خطای اعتبارسنجی را داشت: " + validation_error + ". کل برنامه را اصلاح و JSON معتبر تولید کن."
             try:
-                raw = await asyncio.to_thread(
-                    ask, p, prompt, coach_id, output_format="workout_json"
+                raw = await run_ai_for_user(
+                    uid, ask, p, prompt, coach_id, output_format="workout_json"
                 )
                 validate_workout_plan(raw, p)
                 revised = format_workout_plan(raw, p)
@@ -489,7 +490,7 @@ async def main():
         add_conversation_message(uid, "user", question)
         await m.answer("در حال بررسی سؤالت... ⏳")
         try:
-            answer = await asyncio.to_thread(ask, p, question, coach_id, history=history)
+            answer = await run_ai_for_user(uid, ask, p, question, coach_id, history=history)
         except Exception as exc:
             print(f"Coach chat AI provider failure: {type(exc).__name__}: {exc}")
             return await m.answer("سرویس هوش مصنوعی موقتاً در دسترس نیست؛ پیام تو ذخیره شد و می‌توانی دوباره تلاش کنی.")
@@ -884,8 +885,8 @@ async def main():
                 telegram_file = await bot.get_file(photo.file_id)
                 await bot.download_file(telegram_file.file_path, destination=path)
                 image_bytes = path.read_bytes()
-                analysis = await asyncio.to_thread(
-                    analyze_body_photo, image_bytes, "image/jpeg", profile(m.from_user.id)
+                analysis = await run_ai_for_user(
+                    m.from_user.id, analyze_body_photo, image_bytes, "image/jpeg", profile(m.from_user.id)
                 )
             photo_id = save_body_photo(
                 m.from_user.id, photo.file_id, data["view_type"], analysis, now()
