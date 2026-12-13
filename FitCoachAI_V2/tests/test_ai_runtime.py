@@ -64,7 +64,11 @@ class AIRequestGateTests(unittest.IsolatedAsyncioTestCase):
         first = asyncio.create_task(gate.run(1, provider_call))
         await started.wait()
         second = asyncio.create_task(gate.run(2, lambda: "queued"))
-        await asyncio.sleep(0)
+        for _ in range(20):
+            if gate._pending == 2:
+                break
+            await asyncio.sleep(0.005)
+        self.assertEqual(gate._pending, 2)
         with self.assertRaises(AIQueueFull):
             await gate.run(3, lambda: "rejected")
         release.set()
