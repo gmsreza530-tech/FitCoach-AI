@@ -230,6 +230,13 @@ async def main():
             # Pain follow-up is handled after the initial plan is delivered.
             # Keep safety context available to the model without blocking generation here.
             p["safety_context"] = safety
+            if safety.get("pain_signal"):
+                return await m.answer(
+                    "⛔ در سوابق، درد یا ناراحتی فعال/ثبت‌شده شناسایی شد. "
+                    "برای جلوگیری از انتخاب حرکت نامناسب، تولید خودکار برنامه متوقف شد. "
+                    "ابتدا وضعیت را با پزشک یا فیزیوتراپیست ارزیابی کن؛ پس از رفع درد یا ثبت محدودیت تأییدشده، "
+                    "پروفایل را به‌روزرسانی کن تا برنامه متناسب ساخته شود."
+                )
         if kind == "workout" and _profile_days(p) is None:
             return await m.answer(
                 "برای ساخت برنامه دقیق، تعداد جلسات تمرین در هفته در پروفایلت مشخص یا معتبر نیست. "
@@ -248,8 +255,8 @@ async def main():
         if coach_id is None:
             return await m.answer("هنوز مربی به حساب تو اختصاص داده نشده است. مدیر باید با دستور /assign شناسه_ورزشکار شناسه_مربی این اتصال را انجام دهد.")
         await m.answer("در حال ساخت پاسخ بر اساس پروفایل و فایل‌های دانش مربی... ⏳")
+        quality_warnings = []
         if kind == "workout":
-            quality_warnings = []
             answer = None
             validation_error = None
 
