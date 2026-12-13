@@ -163,71 +163,10 @@ def analyze_body_photo(image_bytes: bytes, mime_type: str, profile: Optional[Dic
 
 
 
-# Groq Strict Structured Outputs are supported by GPT-OSS 120B/20B.
-# Keep the schema deliberately small and validate training semantics locally.
+# Use Groq's broadly supported JSON-object mode for workout generation.
+# Semantic structure and safety are enforced by the local parser/validator before persistence.
 def _workout_response_format(model: str) -> Dict[str, Any]:
-    model_id = str(model or "").strip().lower()
-    if model_id not in {"openai/gpt-oss-120b", "openai/gpt-oss-20b"}:
-        return {"type": "json_object"}
-
-    movement_patterns = [
-        "horizontal_push", "vertical_push", "horizontal_pull", "vertical_pull",
-        "squat", "hinge", "lunge", "isolation", "core", "carry", "power",
-    ]
-    muscle_groups = [
-        "chest", "back", "shoulders", "triceps", "biceps",
-        "quadriceps", "hamstrings", "glutes", "calves", "core",
-    ]
-
-    def obj(properties: Dict[str, Any]) -> Dict[str, Any]:
-        return {
-            "type": "object",
-            "properties": properties,
-            "required": list(properties.keys()),
-            "additionalProperties": False,
-        }
-
-    exercise = obj({
-        "name": {"type": "string"},
-        "movement_pattern": {"type": "string", "enum": movement_patterns},
-        "muscle_groups": {
-            "type": "array",
-            "items": {"type": "string", "enum": muscle_groups},
-        },
-        "skill_level": {
-            "type": "string",
-            "enum": ["beginner", "intermediate", "advanced"],
-        },
-        "sets": {"type": "integer"},
-        "reps": {"type": "string"},
-        "rest": {"type": "integer"},
-        "rir": {"type": "integer"},
-        "note": {"type": "string"},
-    })
-    session = obj({
-        "day": {"type": "string"},
-        "focus": {"type": "string"},
-        "exercises": {"type": "array", "items": exercise},
-        "note": {"type": "string"},
-    })
-    schema = obj({
-        "title": {"type": "string"},
-        "goal": {"type": "string"},
-        "warmup": {"type": "string"},
-        "weekly_schedule": {"type": "array", "items": session},
-        "cooldown": {"type": "string"},
-        "general_notes": {"type": "array", "items": {"type": "string"}},
-        "medical_cautions": {"type": "array", "items": {"type": "string"}},
-        "adaptation_notes": {"type": "array", "items": {"type": "string"}},
-    })
-    return {
-        "type": "json_schema",
-        "json_schema": {
-            "name": "fitcoach_workout_plan",
-            "strict": True,
-            "schema": schema,
-        },
-    }
+    return {"type": "json_object"}
 
 def ask(
     profile: Dict[str, Any],
@@ -386,7 +325,7 @@ def ask(
             # Chat output tokens count toward Groq's TPM reservation too.
             # Keep ordinary coaching replies modest; workout JSON retains its larger
             # output allowance and existing structured-output behavior.
-            output_tokens = 6000 if output_format == "workout_json" else 1200
+            output_tokens = 4000 if output_format == "workout_json" else 1200
             try:
                 response = client.chat.completions.create(
                     model=GROQ_MODEL,
@@ -395,90 +334,11 @@ def ask(
                     max_tokens=output_tokens,
                     **({"response_format": workout_response_format} if output_format == "workout_json" else {}),
                 )
-            except Exception as request_error:
-                error_text = str(request_error).lower()
-                status_code = getattr(request_error, "status_code", None)
-
-                # Groq can reject a malformed JSON-mode generation before it
-                # reaches our local parser. Retry this specific failure once
-                # with an explicit syntax reminder and lower temperature.
-                if (
-                    output_format == "workout_json"
-                    and "json_validate_failed" in error_text
-                    and attempt == 0
-                ):
-                    # Groq has rejected both strict schema and JSON-object modes.
-                    # Retry without provider-side response formatting. The caller's
-                    # local JSON parser, workout validator, and safety checks remain
-                    # mandatory before any plan can be saved or delivered.
-                    logger.warning(
-                        "Groq rejected constrained workout JSON; retrying once without "
-                        "response_format and with local validation"
-                    )
-                    messages.append({
-                        "role": "system",
-                        "content": (
-                            "خروجی قبلی توسط سرویس رد شد. اکنون کل پاسخ را از ابتدا "
-                            "به‌صورت یک شیء JSON معتبر تولید کن. "
-                            "ساختار و نام تمام کلیدها باید دقیقاً مطابق الگوی زیر باشد: "
-                            '{"title":"عنوان","goal":"هدف","warmup":"گرم‌کردن",'
-                            '"weekly_schedule":[{"day":"روز اول","focus":"تمرکز",'
-                            '"exercises":[{"name":"نام حرکت","movement_pattern":"horizontal_push",'
-                            '"muscle_groups":["chest"],"skill_level":"beginner",'
-                            '"sets":3,"reps":"۸ تا ۱۲","rest":90,"rir":2,"note":"نکته"}],'
-                            '"note":"نکته روز"}],"cooldown":"سردکردن",'
-                            '"general_notes":["نکته"],"medical_cautions":["هشدار"],'
-                            '"adaptation_notes":["توضیح مستند درباره سوابق"]}. '
-                            "تمام کلیدها و رشته‌ها باید داخل کوتیشن دوتایی باشند. "
-                            "weekly_schedule باید دقیقاً تعداد جلسات خواسته‌شده را داشته باشد. "
-                            "تمام فیلدهای هر حرکت و تمام فیلدهای ریشه را درج کن؛ "
-                            "آرایه‌ها و اشیا را با کاما و آکولاد صحیح ببند. "
-                            "هیچ متن، توضیح یا Markdown خارج از JSON ننویس. "
-                            "اطلاعات پروفایل و محدودیت‌های ایمنی پیام‌های سیستم را رعایت کن."
-                        ),
-                    })
-                    response = client.chat.completions.create(
-                        model=GROQ_MODEL,
-                        messages=messages,
-                        temperature=0.1,
-                        max_tokens=output_tokens,
-                    )
-                else:
-                    is_tpm_limit = (
-                        status_code == 413
-                        or "tokens per minute" in error_text
-                        or "request too large" in error_text
-                        or "rate_limit_exceeded" in error_text
-                    )
-                    if output_format == "workout_json" or not is_tpm_limit:
-                        raise
-
-                    logger.warning("Groq TPM limit reached; retrying once with compact chat context")
-                    compact_messages = [messages[0]]
-                    if len(messages) > 1:
-                        context = messages[1].get("content", "")
-                        # Keep explicit injury/medication/safety statements from the end
-                        # of the profile context while reducing optional background.
-                        compact_messages.append({
-                            "role": "system",
-                            "content": context[:2300] + (
-                                "\\n\\n[بخش پایانی زمینه ایمنی و محدودیت‌ها]\n" + context[-1300:]
-                                if len(context) > 3600 else ""
-                            ),
-                        })
-                    compact_history = [
-                        {"role": item["role"], "content": item["content"][:550]}
-                        for item in messages[2:-1][-4:]
-                        if item.get("role") in ("user", "assistant")
-                    ]
-                    compact_messages.extend(compact_history)
-                    compact_messages.append({"role": "user", "content": messages[-1]["content"][:1600]})
-                    response = client.chat.completions.create(
-                        model=GROQ_MODEL,
-                        messages=compact_messages,
-                        temperature=0.35,
-                        max_tokens=650,
-                    )
+            except Exception:
+                # Do not immediately issue a second large completion after a provider
+                # rejection. The outer handler records safe diagnostics and returns
+                # a typed error; the athlete can retry after the provider's window resets.
+                raise
 
             if not response.choices:
                 if answer_parts:
@@ -544,9 +404,29 @@ def ask(
         body = getattr(error, "body", None)
         provider_error = body.get("error", {}) if isinstance(body, dict) else {}
         provider_code = provider_error.get("code") if isinstance(provider_error, dict) else None
+        response_obj = getattr(error, "response", None)
+        headers = getattr(response_obj, "headers", {}) or {}
+        retry_after = headers.get("retry-after") if hasattr(headers, "get") else None
+        rate_headers = {
+            key: headers.get(key)
+            for key in (
+                "x-ratelimit-limit-requests",
+                "x-ratelimit-remaining-requests",
+                "x-ratelimit-reset-requests",
+                "x-ratelimit-limit-tokens",
+                "x-ratelimit-remaining-tokens",
+                "x-ratelimit-reset-tokens",
+            )
+            if hasattr(headers, "get") and headers.get(key) is not None
+        }
+        provider_message = provider_error.get("message") if isinstance(provider_error, dict) else None
+        # Provider messages are bounded; never log request messages, profiles, or API keys.
         logger.error(
-            "Groq API request failed: status=%s code=%s error_type=%s",
+            "Groq API request failed: status=%s code=%s error_type=%s "
+            "provider_message=%s retry_after=%s rate_limits=%s",
             status_code, provider_code, type(error).__name__,
+            str(provider_message)[:240] if provider_message else None,
+            retry_after, rate_headers,
         )
         if status_code == 429:
             raise AIServiceError(
