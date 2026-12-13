@@ -163,10 +163,12 @@ def analyze_body_photo(image_bytes: bytes, mime_type: str, profile: Optional[Dic
 
 
 
-# Use Groq's broadly supported JSON-object mode for workout generation.
-# Semantic structure and safety are enforced by the local parser/validator before persistence.
-def _workout_response_format(model: str) -> Dict[str, Any]:
-    return {"type": "json_object"}
+# Do not force provider-side JSON mode for workout generation.
+# The configured GPT-OSS endpoint has returned json_validate_failed before the
+# response reached our local parser. We request plain text containing JSON and
+# rely on the strict local parser/validator before any persistence.
+def _workout_response_format(model: str) -> Optional[Dict[str, Any]]:
+    return None
 
 def ask(
     profile: Dict[str, Any],
@@ -420,13 +422,23 @@ def ask(
             if hasattr(headers, "get") and headers.get(key) is not None
         }
         provider_message = provider_error.get("message") if isinstance(provider_error, dict) else None
-        # Provider messages are bounded; never log request messages, profiles, or API keys.
+        failed_generation = provider_error.get("failed_generation") if isinstance(provider_error, dict) else None
+        # Never log generated text: it may echo athlete profile or health information.
+        failed_meta = None
+        if isinstance(failed_generation, str):
+            sample = failed_generation.strip()
+            failed_meta = {
+                "chars": len(failed_generation),
+                "starts_json": sample.startswith("{") or sample.startswith("["),
+                "ends_json": sample.endswith("}") or sample.endswith("]"),
+                "has_code_fence": "```" in sample,
+            }
         logger.error(
             "Groq API request failed: status=%s code=%s error_type=%s "
-            "provider_message=%s retry_after=%s rate_limits=%s",
+            "provider_message=%s failed_generation_meta=%s retry_after=%s rate_limits=%s",
             status_code, provider_code, type(error).__name__,
             str(provider_message)[:240] if provider_message else None,
-            retry_after, rate_headers,
+            failed_meta, retry_after, rate_headers,
         )
         if status_code == 429:
             raise AIServiceError(
