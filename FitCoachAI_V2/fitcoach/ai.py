@@ -334,7 +334,7 @@ def ask(
                     messages=messages,
                     temperature=0.35,
                     max_tokens=output_tokens,
-                    **({"response_format": workout_response_format} if output_format == "workout_json" else {}),
+                    **({"response_format": workout_response_format} if workout_response_format is not None else {}),
                 )
             except Exception:
                 # Do not immediately issue a second large completion after a provider
