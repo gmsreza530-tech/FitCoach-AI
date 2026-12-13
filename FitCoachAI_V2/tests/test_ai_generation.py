@@ -92,6 +92,41 @@ class WorkoutJsonGenerationTests(unittest.TestCase):
             with self.assertRaises(ai.AIServiceError):
                 ai.ask({}, "برنامه تمرینی بساز", 123, output_format="workout_json")
 
+    @patch("fitcoach.ai.search_knowledge", return_value=[])
+    @patch("fitcoach.ai.Groq")
+    def test_workout_uses_single_json_object_request(self, groq_mock, _knowledge):
+        expected = '{"title":"complete"}'
+        groq_mock.return_value.chat.completions.create.return_value = SimpleNamespace(
+            choices=[
+                SimpleNamespace(
+                    message=SimpleNamespace(content=expected),
+                    finish_reason="stop",
+                )
+            ]
+        )
+
+        with patch.object(ai, "GROQ_API_KEY", "test-key"):
+            result = ai.ask({}, "برنامه تمرینی بساز", 123, output_format="workout_json")
+
+        self.assertEqual(result, expected)
+        self.assertEqual(groq_mock.return_value.chat.completions.create.call_count, 1)
+        kwargs = groq_mock.return_value.chat.completions.create.call_args.kwargs
+        self.assertEqual(kwargs["response_format"], {"type": "json_object"})
+        self.assertEqual(kwargs["max_tokens"], 4000)
+
+    @patch("fitcoach.ai.search_knowledge", return_value=[])
+    @patch("fitcoach.ai.Groq")
+    def test_workout_provider_rejection_does_not_trigger_second_request(self, groq_mock, _knowledge):
+        groq_mock.return_value.chat.completions.create.side_effect = RuntimeError(
+            "provider rejected request with status 400"
+        )
+
+        with patch.object(ai, "GROQ_API_KEY", "test-key"):
+            with self.assertRaises(ai.AIServiceError):
+                ai.ask({}, "برنامه تمرینی بساز", 123, output_format="workout_json")
+
+        self.assertEqual(groq_mock.return_value.chat.completions.create.call_count, 1)
+
 
 if __name__ == "__main__":
     unittest.main()
