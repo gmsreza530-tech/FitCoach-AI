@@ -27,8 +27,7 @@ class WorkoutJsonGenerationTests(unittest.TestCase):
         # and never followed by a second completion that could corrupt the payload.
         self.assertEqual(groq_mock.return_value.chat.completions.create.call_count, 1)
         kwargs = groq_mock.return_value.chat.completions.create.call_args.kwargs
-        self.assertEqual(kwargs["response_format"]["type"], "json_schema")
-        self.assertTrue(kwargs["response_format"]["json_schema"]["strict"])
+        self.assertEqual(kwargs["response_format"], {"type": "json_object"})
 
     @patch("fitcoach.ai.search_knowledge", return_value=[])
     @patch("fitcoach.ai.Groq")
