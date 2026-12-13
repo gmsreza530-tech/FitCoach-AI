@@ -38,10 +38,13 @@ class AIRequestGate:
             self._pending += 1
 
         try:
-            async with self._semaphore:
-                if serialize:
-                    async with self._workout_semaphore:
+            if serialize:
+                # A workout waiting for the workout slot must not occupy a general
+                # provider slot and block unrelated chat/nutrition requests.
+                async with self._workout_semaphore:
+                    async with self._semaphore:
                         return await asyncio.to_thread(partial(func, *args, **kwargs))
+            async with self._semaphore:
                 return await asyncio.to_thread(partial(func, *args, **kwargs))
         finally:
             async with self._state_lock:
