@@ -276,7 +276,7 @@ async def main():
 
                 try:
                     raw_answer = await run_ai_for_user(
-                        uid, ask, p, retry_question, coach_id, output_format="workout_json"
+                        uid, ask, p, retry_question, coach_id, serialize=True, output_format="workout_json"
                     )
                 except Exception as exc:
                     print(f"Workout AI provider failure: {type(exc).__name__}: {exc}")
@@ -426,7 +426,7 @@ async def main():
                 prompt += "\nخروجی قبلی این خطای اعتبارسنجی را داشت: " + validation_error + ". کل برنامه را اصلاح و JSON معتبر تولید کن."
             try:
                 raw = await run_ai_for_user(
-                    uid, ask, p, prompt, coach_id, output_format="workout_json"
+                    uid, ask, p, prompt, coach_id, serialize=True, output_format="workout_json"
                 )
                 validate_workout_plan(raw, p)
                 revised = format_workout_plan(raw, p)
