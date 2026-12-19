@@ -1,0 +1,22 @@
+services:
+  gms-ai:
+    build: .
+    container_name: gms-ai-runtime
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      GMS_DB_PATH: /data/gms_ai.db
+    ports:
+      - "8000:8000"
+    volumes:
+      - gms_ai_data:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+volumes:
+  gms_ai_data:
