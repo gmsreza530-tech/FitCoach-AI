@@ -302,21 +302,21 @@ async def main():
                         logger.warning("Workout provider rate limited; waiting %.1f seconds before one retry", wait_seconds)
                         await asyncio.sleep(wait_seconds)
                     except AIRequestBusy:
-                    return await m.answer("درخواست قبلی تو هنوز در حال پردازش است؛ لطفاً تا دریافت پاسخ صبر کن. سهمیه‌ای مصرف نشده است.")
-                except AIQueueFull:
-                    return await m.answer("تعداد درخواست‌های هم‌زمان زیاد است و صف موقتاً پر شده؛ چند دقیقه بعد دوباره تلاش کن. سهمیه‌ای مصرف نشده است.")
-                except WorkoutOutputTruncatedError:
-                    if attempt == 0:
-                        validation_error = "خروجی قبلی به سقف طول سرویس رسید؛ نسخه فشرده‌تری با توضیحات کوتاه‌تر تولید کن."
-                        continue
-                    logger.warning("Workout generation stopped after repeated output truncation")
-                    return await m.answer("ساخت برنامه به محدودیت طول سرویس رسید و برنامه‌ای ذخیره نشد. کمی بعد دوباره تلاش کن.")
-                except AIServiceError as exc:
-                    logger.warning("Workout AI provider rejected request: error_type=%s", type(exc).__name__)
-                    return await m.answer("سرویس هوش مصنوعی موقتاً نتوانست برنامه را بسازد. کمی بعد دوباره تلاش کن.")
-                except Exception as exc:
-                    logger.error("Workout AI generation failed: error_type=%s", type(exc).__name__)
-                    return await m.answer("سرویس هوش مصنوعی موقتاً پاسخ نداد. هیچ برنامه‌ای ذخیره نشد؛ چند دقیقه بعد دوباره تلاش کن.")
+                        return await m.answer("درخواست قبلی تو هنوز در حال پردازش است؛ لطفاً تا دریافت پاسخ صبر کن. سهمیه‌ای مصرف نشده است.")
+                    except AIQueueFull:
+                        return await m.answer("تعداد درخواست‌های هم‌زمان زیاد است و صف موقتاً پر شده؛ چند دقیقه بعد دوباره تلاش کن. سهمیه‌ای مصرف نشده است.")
+                    except WorkoutOutputTruncatedError:
+                        if attempt == 0:
+                            validation_error = "خروجی قبلی به سقف طول سرویس رسید؛ نسخه فشرده‌تری با توضیحات کوتاه‌تر تولید کن."
+                            continue
+                        logger.warning("Workout generation stopped after repeated output truncation")
+                        return await m.answer("ساخت برنامه به محدودیت طول سرویس رسید و برنامه‌ای ذخیره نشد. کمی بعد دوباره تلاش کن.")
+                    except AIServiceError as exc:
+                        logger.warning("Workout AI provider rejected request: error_type=%s", type(exc).__name__)
+                        return await m.answer("سرویس هوش مصنوعی موقتاً نتوانست برنامه را بسازد. کمی بعد دوباره تلاش کن.")
+                    except Exception as exc:
+                        logger.error("Workout AI generation failed: error_type=%s", type(exc).__name__)
+                        return await m.answer("سرویس هوش مصنوعی موقتاً پاسخ نداد. هیچ برنامه‌ای ذخیره نشد؛ چند دقیقه بعد دوباره تلاش کن.")
                 try:
                     quality_warnings = validate_workout_plan(raw_answer, p)
                     answer = format_workout_plan(raw_answer, p)
