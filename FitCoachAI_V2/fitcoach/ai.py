@@ -451,15 +451,18 @@ def ask(
             failed_meta, retry_after, rate_headers,
         )
         if status_code == 429:
-            wait_seconds = 6.0
+            wait_candidates = [6.0]
             try:
                 if retry_after is not None:
-                    wait_seconds = float(retry_after)
-                elif rate_headers.get("x-ratelimit-reset-tokens"):
-                    reset_value = str(rate_headers["x-ratelimit-reset-tokens"]).strip().lower()
-                    wait_seconds = float(reset_value[:-1] if reset_value.endswith("s") else reset_value)
+                    wait_candidates.append(float(retry_after))
+                reset_value = rate_headers.get("x-ratelimit-reset-tokens")
+                if reset_value:
+                    reset_value = str(reset_value).strip().lower()
+                    wait_candidates.append(float(reset_value[:-1] if reset_value.endswith("s") else reset_value))
             except (TypeError, ValueError):
-                wait_seconds = 6.0
+                logger.warning("Could not parse Groq rate-limit reset metadata; using safe fallback")
+            # Groq can provide a short retry-after plus a longer token-window reset.
+            wait_seconds = max(wait_candidates)
             raise AIRateLimitError(
                 "محدودیت موقت درخواست سرویس هوش مصنوعی فعال شده است.",
                 retry_after=wait_seconds,
