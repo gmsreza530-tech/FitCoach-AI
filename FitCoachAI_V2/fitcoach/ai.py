@@ -16,6 +16,13 @@ class AIServiceError(RuntimeError):
 class WorkoutOutputTruncatedError(AIServiceError):
     """Raised when the provider truncates a structured workout response."""
 
+class AIRateLimitError(AIServiceError):
+    """Provider rate limit with a safe retry delay."""
+
+    def __init__(self, message: str, retry_after: float = 6.0):
+        super().__init__(message)
+        self.retry_after = max(1.0, min(float(retry_after), 60.0))
+
 
 SYSTEM = """
 تو FitCoach AI هستی؛ دستیار هوشمند تمرین و تغذیه زیر نظر مربی.
@@ -444,8 +451,23 @@ def ask(
             failed_meta, retry_after, rate_headers,
         )
         if status_code == 429:
-            raise AIServiceError(
-                "محدودیت موقت درخواست سرویس هوش مصنوعی فعال شده است؛ کمی بعد دوباره تلاش کن."
+            wait_candidates = []
+            try:
+                if retry_after is not None:
+                    wait_candidates.append(float(retry_after))
+                reset_value = rate_headers.get("x-ratelimit-reset-tokens")
+                if reset_value:
+                    reset_value = str(reset_value).strip().lower()
+                    wait_candidates.append(float(reset_value[:-1] if reset_value.endswith("s") else reset_value))
+            except (TypeError, ValueError):
+                logger.warning("Could not parse Groq rate-limit reset metadata; using safe fallback")
+            # Use provider hints when available; the fallback must not override
+            # a valid shorter retry-after value. Prefer the longer token reset
+            # when both provider hints are present.
+            wait_seconds = max(wait_candidates) if wait_candidates else 6.0
+            raise AIRateLimitError(
+                "محدودیت موقت درخواست سرویس هوش مصنوعی فعال شده است.",
+                retry_after=wait_seconds,
             ) from error
         if status_code == 413:
             raise AIServiceError(

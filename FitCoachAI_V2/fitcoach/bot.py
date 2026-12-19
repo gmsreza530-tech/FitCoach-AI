@@ -9,7 +9,7 @@ from aiogram.fsm.storage.memory import MemoryStorage
 from fitcoach.config import BOT_TOKEN,COACH_IDS,ADMIN_IDS,APPROVAL_MODE,UPLOAD_DIR,SUBSCRIPTION_DAYS,SUBSCRIPTION_PLAN_LIMIT,FREE_MODE
 from fitcoach.db import *
 import logging
-from fitcoach.ai import ask, analyze_body_photo, AIServiceError, WorkoutOutputTruncatedError
+from fitcoach.ai import ask, analyze_body_photo, AIServiceError, AIRateLimitError, WorkoutOutputTruncatedError
 
 logger = logging.getLogger(__name__)
 from fitcoach.ai_runtime import run_ai_for_user, AIRequestBusy, AIQueueFull
@@ -284,11 +284,24 @@ async def main():
                             "هیچ فیلد اجباری یا قاعده ایمنی را حذف نکن."
                         )
 
-                try:
-                    raw_answer = await run_ai_for_user(
-                        uid, ask, p, retry_question, coach_id, serialize=True, output_format="workout_json"
-                    )
-                except AIRequestBusy:
+                provider_retry = 0
+                while True:
+                    try:
+                        raw_answer = await run_ai_for_user(
+                            uid, ask, p, retry_question, coach_id, serialize=True, output_format="workout_json"
+                        )
+                        break
+                    except AIRateLimitError as exc:
+                        if provider_retry >= 1:
+                            logger.warning("Workout provider rate limit persisted after one wait; retry_after=%s", exc.retry_after)
+                            return await m.answer(
+                                "سرویس هوش مصنوعی هنوز به محدودیت موقت درخواست رسیده است. چند ثانیه صبر کن و دوباره تلاش کن؛ برنامه‌ای ذخیره نشده است."
+                            )
+                        provider_retry += 1
+                        wait_seconds = max(1.0, min(float(exc.retry_after), 60.0))
+                        logger.warning("Workout provider rate limited; waiting %.1f seconds before one retry", wait_seconds)
+                        await asyncio.sleep(wait_seconds)
+                    except AIRequestBusy:
                     return await m.answer("درخواست قبلی تو هنوز در حال پردازش است؛ لطفاً تا دریافت پاسخ صبر کن. سهمیه‌ای مصرف نشده است.")
                 except AIQueueFull:
                     return await m.answer("تعداد درخواست‌های هم‌زمان زیاد است و صف موقتاً پر شده؛ چند دقیقه بعد دوباره تلاش کن. سهمیه‌ای مصرف نشده است.")
@@ -311,9 +324,10 @@ async def main():
                     break
                 except WorkoutFormatError as exc:
                     validation_error = str(exc)
+                    # Log only the validator's structural reason, never raw model output or profile data.
                     logger.warning(
-                        "Workout validation failed: attempt=%s raw_chars=%s error_type=%s",
-                        attempt + 1, len(raw_answer or ""), type(exc).__name__,
+                        "Workout validation failed: attempt=%s raw_chars=%s error_type=%s reason=%s",
+                        attempt + 1, len(raw_answer or ""), type(exc).__name__, str(exc)[:240],
                     )
 
             if answer is None:
