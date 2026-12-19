@@ -2,7 +2,7 @@ import asyncio, tempfile
 from pathlib import Path
 from aiogram import Bot,Dispatcher,F
 from aiogram.filters import Command,CommandStart
-from aiogram.types import Message,ReplyKeyboardMarkup,KeyboardButton,ReplyKeyboardRemove,FSInputFile
+from aiogram.types import Message,CallbackQuery,ReplyKeyboardMarkup,KeyboardButton,ReplyKeyboardRemove,InlineKeyboardMarkup,InlineKeyboardButton,FSInputFile
 from aiogram.fsm.state import StatesGroup,State
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.storage.memory import MemoryStorage
@@ -88,12 +88,11 @@ def coach_kb():
     ], resize_keyboard=True)
 
 def pain_confirm_kb():
-    """Explicit yes/no choices for the post-approval pain safety check."""
-    return ReplyKeyboardMarkup(
-        keyboard=[[KeyboardButton(text="خیر"), KeyboardButton(text="بله")]],
-        resize_keyboard=True,
-        one_time_keyboard=True,
-    )
+    """Inline yes/no choices stay attached to the pain question in the chat."""
+    return InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text="خیر", callback_data="pain:no"),
+        InlineKeyboardButton(text="بله", callback_data="pain:yes"),
+    ]])
 
 
 def is_coach(uid): return uid in COACH_IDS or uid in ADMIN_IDS
@@ -407,36 +406,34 @@ async def main():
     async def food(m): await generate(m,"nutrition","راهنمای تغذیه عمومی و قابل اجرا برای هدف من بده؛ نمونه وعده و منابع پروتئین ارائه کن. رژیم افراطی نده.")
 
 
-    @dp.message(PainFollowupForm.confirm, F.text)
-    async def pain_followup_confirm(m: Message, state: FSMContext):
-        answer = (m.text or "").strip().lower()
-        no_answers = {"خیر", "نه", "ندارم", "درد ندارم", "هیچ", "no", "nope"}
-        yes_answers = {"بله", "آره", "اره", "دارم", "yes", "y"}
-        normalized = answer.replace(" ", "").replace("،", "").replace(".", "")
-        is_no = answer in no_answers or any(
-            phrase.replace(" ", "") in normalized
-            for phrase in ("درد ندارم", "هیچ دردی ندارم", "هیچ مشکلی ندارم", "بدون درد", "no pain")
-        )
-        is_yes = answer in yes_answers or (
-            any(word in answer for word in ("درد دارم", "درد میکنه", "درد می‌کند", "آسیب دیدم"))
-            and not is_no
-        )
-        if is_no:
+    @dp.callback_query(PainFollowupForm.confirm, F.data.in_({"pain:no", "pain:yes"}))
+    async def pain_followup_choice(c: CallbackQuery, state: FSMContext):
+        # Inline buttons are attached to the question itself, so they remain visible
+        # even when the Telegram reply keyboard is collapsed or hidden.
+        await c.answer()
+        if c.data == "pain:no":
             await state.clear()
-            return await m.answer(
-                "✅ ثبت شد؛ در حال حاضر دردی گزارش نکردی. هر زمان خواستی می‌توانی از منوی اصلی ادامه بدهی.",
-                reply_markup=kb(show_coach_entry=is_coach(m.from_user.id)),
-            )
-        if is_yes:
-            await state.set_state(PainFollowupForm.details)
-            return await m.answer(
+            if c.message:
+                await c.message.edit_reply_markup(reply_markup=None)
+                await c.message.answer(
+                    "✅ ثبت شد؛ در حال حاضر دردی گزارش نکردی. هر زمان خواستی می‌توانی از منوی اصلی ادامه بدهی.",
+                    reply_markup=kb(show_coach_entry=is_coach(c.from_user.id)),
+                )
+            return
+        await state.set_state(PainFollowupForm.details)
+        if c.message:
+            await c.message.edit_reply_markup(reply_markup=None)
+            await c.message.answer(
                 "لطفاً در یک پیام بنویس: محل دقیق درد، آیا همین الان هم وجود دارد، "
                 "از چه زمانی شروع شده و شدت آن از ۱ تا ۱۰ چقدر است. "
                 "اگر حرکت خاصی درد را ایجاد می‌کند، نام آن حرکت را هم بگو.",
                 reply_markup=ReplyKeyboardRemove(),
             )
+
+    @dp.message(PainFollowupForm.confirm, F.text)
+    async def pain_followup_invalid_text(m: Message):
         await m.answer(
-            "لطفاً یکی از دو گزینه «خیر» یا «بله» را انتخاب کن.",
+            "برای پاسخ، یکی از دو دکمه متصل به همین پیام را انتخاب کن: «خیر» یا «بله».",
             reply_markup=pain_confirm_kb(),
         )
 
