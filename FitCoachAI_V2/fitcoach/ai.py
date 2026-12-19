@@ -337,7 +337,7 @@ def ask(
             # Chat output tokens count toward Groq's TPM reservation too.
             # Keep ordinary coaching replies modest; workout JSON retains its larger
             # output allowance and existing structured-output behavior.
-            output_tokens = 8000 if output_format == "workout_json" else 1200
+            output_tokens = 4300 if output_format == "workout_json" else 1200
             try:
                 response = client.chat.completions.create(
                     model=GROQ_MODEL,

@@ -230,9 +230,21 @@ async def main():
             safety = analyze_training_safety(
                 p.get("limitations"), p.get("medication"), p.get("training_history")
             )
-            # Pain follow-up is handled after the initial plan is delivered.
-            # Keep safety context available to the model without blocking generation here.
             p["safety_context"] = safety
+            # A vague pain report is a clarification gate, not a model-format error.
+            # Do not spend provider tokens or retry until the athlete updates the profile.
+            if safety.get("pain_signal") and safety.get("needs_clarification"):
+                return await m.answer(
+                    "در اطلاعات تمرینی‌ات به درد یا ناراحتی اشاره شده، اما محل آن مشخص نیست. "
+                    "برای جلوگیری از پیشنهاد حرکت نامناسب، فعلاً برنامه ساخته نمی‌شود و سهمیه‌ای هم مصرف نمی‌شود.\n\n"
+                    "لطفاً از بخش «تکمیل پروفایل»، قسمت «محدودیت‌ها»، این موارد را دقیق ثبت کن:\n"
+                    "۱) محل درد (مثلاً شانه، زانو، کمر یا مچ)\n"
+                    "۲) سمت بدن (چپ، راست یا هر دو)\n"
+                    "۳) آیا درد هنوز وجود دارد یا برطرف شده؟\n"
+                    "۴) چه حرکت یا فعالیتی آن را تشدید می‌کند؟\n\n"
+                    "اگر درد شدید، ناگهانی یا همراه با علائم نگران‌کننده است، تمرین را متوقف کن و ارزیابی پزشکی بگیر. "
+                    "پس از اصلاح پروفایل، دوباره درخواست برنامه بده."
+                )
         if kind == "workout" and _profile_days(p) is None:
             return await m.answer(
                 "برای ساخت برنامه دقیق، تعداد جلسات تمرین در هفته در پروفایلت مشخص یا معتبر نیست. "
