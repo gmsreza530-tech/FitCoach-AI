@@ -2,7 +2,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 
-AgentName = Literal["product", "developer", "qa", "marketing", "sales"]
+AgentName = Literal["product", "developer", "qa", "marketing", "sales", "customer_success"]
 
 
 class SupervisorDecision(BaseModel):
