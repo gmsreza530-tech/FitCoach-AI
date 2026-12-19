@@ -5,17 +5,10 @@ from dotenv import load_dotenv
 from langchain_groq import ChatGroq
 from langgraph.graph import END, StateGraph
 
+from gms_ai.agents import AGENTS, specialist_prompt
 from gms_ai.schemas import SpecialistResult, SupervisorDecision
 
 load_dotenv()
-
-SPECIALIST_BRIEFS = {
-    "product": "You are the Product Agent for FitCoach AI. Focus on athlete/coach needs, product value, prioritization, and measurable acceptance criteria.",
-    "developer": "You are the Developer Agent for FitCoach AI. Review the request as a software engineering task. Propose a safe implementation plan, files likely affected, and tests. Never claim code was changed or executed.",
-    "qa": "You are the QA Agent for FitCoach AI. Focus on reproducible tests, regressions, edge cases, privacy, and release criteria.",
-    "marketing": "You are the Marketing Agent for FitCoach AI. Focus on positioning, content strategy, acquisition channels, and measurable campaign experiments.",
-    "sales": "You are the Sales Agent for FitCoach AI. Focus on target customer profiles, qualification, ethical text-first outreach, offer design, and pipeline metrics. Do not send messages.",
-}
 
 APPROVAL_TERMS = (
     "send", "message customer", "publish", "merge", "deploy", "release",
@@ -45,9 +38,18 @@ def _llm() -> ChatGroq:
 
 
 def supervisor_node(state: GMSState) -> dict:
+    """CEO/Supervisor: triage the owner request and delegate to one specialist."""
+    specialist_names = ", ".join(
+        f"{key} ({profile['name']}: {profile['mission']})"
+        for key, profile in AGENTS.items()
+    )
     structured_llm = _llm().with_structured_output(SupervisorDecision)
     decision = structured_llm.invoke([
-        ("system", "You are the CEO/Supervisor of GMS AI. GMS AI currently operates one pilot business: FitCoach AI. Select exactly one specialist from product, developer, qa, marketing, sales. Choose the most relevant agent; do not invent facts about the product."),
+        ("system",
+         "You are the CEO/Supervisor of GMS AI. The only active pilot business is "
+         "FitCoach AI. Delegate each request to exactly one specialist from this roster: "
+         f"{specialist_names}. Select the best fit, set priority, and do not invent facts. "
+         "You coordinate work; you do not authorize external side effects."),
         ("human", state["request"]),
     ])
     return {"decision": decision.model_dump()}
@@ -57,13 +59,20 @@ def specialist_node(state: GMSState) -> dict:
     decision = SupervisorDecision.model_validate(state["decision"])
     structured_llm = _llm().with_structured_output(SpecialistResult)
     result = structured_llm.invoke([
-        ("system", SPECIALIST_BRIEFS[decision.agent] + " Be precise. Separate facts from assumptions. Provide practical steps and measurable outcomes. You may propose actions but must not claim to have executed them."),
-        ("human", f"Business: FitCoach AI\nCompany: GMS AI\nTask: {state['request']}\nDelegated objective: {decision.objective}\nPriority: {decision.priority}"),
+        ("system",
+         specialist_prompt(decision.agent)
+         + " Be precise. Separate facts from assumptions. Provide practical steps "
+           "and measurable outcomes. You may propose actions but must not claim "
+           "to have executed them. Do not perform external side effects."),
+        ("human",
+         f"Business: FitCoach AI\nCompany: GMS AI\nTask: {state['request']}\n"
+         f"Delegated objective: {decision.objective}\nPriority: {decision.priority}"),
     ])
     return {"specialist_result": result.model_dump()}
 
 
 def approval_node(state: GMSState) -> dict:
+    """Flag proposed consequential actions for owner review; not an auth boundary."""
     result = SpecialistResult.model_validate(state["specialist_result"])
     candidates = result.proposed_actions
     flagged = [
@@ -71,7 +80,7 @@ def approval_node(state: GMSState) -> dict:
         if any(term in action.lower() for term in APPROVAL_TERMS)
     ]
     report = [
-        f"Supervisor selected: {state['decision']['agent']}",
+        f"CEO/Supervisor selected: {state['decision']['agent']}",
         f"Priority: {state['decision']['priority']}",
         f"Reason: {state['decision']['rationale']}",
         "",
