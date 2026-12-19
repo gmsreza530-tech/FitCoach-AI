@@ -16,6 +16,13 @@ class AIServiceError(RuntimeError):
 class WorkoutOutputTruncatedError(AIServiceError):
     """Raised when the provider truncates a structured workout response."""
 
+class AIRateLimitError(AIServiceError):
+    """Provider rate limit with a safe retry delay."""
+
+    def __init__(self, message: str, retry_after: float = 6.0):
+        super().__init__(message)
+        self.retry_after = max(1.0, min(float(retry_after), 60.0))
+
 
 SYSTEM = """
 تو FitCoach AI هستی؛ دستیار هوشمند تمرین و تغذیه زیر نظر مربی.
@@ -444,8 +451,18 @@ def ask(
             failed_meta, retry_after, rate_headers,
         )
         if status_code == 429:
-            raise AIServiceError(
-                "محدودیت موقت درخواست سرویس هوش مصنوعی فعال شده است؛ کمی بعد دوباره تلاش کن."
+            wait_seconds = 6.0
+            try:
+                if retry_after is not None:
+                    wait_seconds = float(retry_after)
+                elif rate_headers.get("x-ratelimit-reset-tokens"):
+                    reset_value = str(rate_headers["x-ratelimit-reset-tokens"]).strip().lower()
+                    wait_seconds = float(reset_value[:-1] if reset_value.endswith("s") else reset_value)
+            except (TypeError, ValueError):
+                wait_seconds = 6.0
+            raise AIRateLimitError(
+                "محدودیت موقت درخواست سرویس هوش مصنوعی فعال شده است.",
+                retry_after=wait_seconds,
             ) from error
         if status_code == 413:
             raise AIServiceError(
