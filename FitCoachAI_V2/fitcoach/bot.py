@@ -2,7 +2,7 @@ import asyncio, tempfile
 from pathlib import Path
 from aiogram import Bot,Dispatcher,F
 from aiogram.filters import Command,CommandStart
-from aiogram.types import Message,ReplyKeyboardMarkup,KeyboardButton,FSInputFile
+from aiogram.types import Message,ReplyKeyboardMarkup,KeyboardButton,ReplyKeyboardRemove,FSInputFile
 from aiogram.fsm.state import StatesGroup,State
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.storage.memory import MemoryStorage
@@ -86,6 +86,15 @@ def coach_kb():
       [KeyboardButton(text="📚 دانش اختصاصی"), KeyboardButton(text="📤 راهنمای بارگذاری دانش")],
       [KeyboardButton(text="🏋️ امکانات ورزشی من")]
     ], resize_keyboard=True)
+
+def pain_confirm_kb():
+    """Explicit yes/no choices for the post-approval pain safety check."""
+    return ReplyKeyboardMarkup(
+        keyboard=[[KeyboardButton(text="خیر"), KeyboardButton(text="بله")]],
+        resize_keyboard=True,
+        one_time_keyboard=True,
+    )
+
 
 def is_coach(uid): return uid in COACH_IDS or uid in ADMIN_IDS
 
@@ -388,7 +397,8 @@ async def main():
                 await m.answer(
                     "🩺 یک بررسی کوتاه ایمنی: آیا در حال حاضر هنگام تمرین یا در زندگی روزمره "
                     "درد یا ناراحتی جسمی داری؟\n"
-                    "اگر نداری بنویس «خیر»؛ اگر داری بنویس «بله»."
+                    "اگر دردی نداری «خیر» و اگر درد داری «بله» را انتخاب کن.",
+                    reply_markup=pain_confirm_kb(),
                 )
     @dp.message(F.text=="🏋️ برنامه تمرین")
     async def workout(m, state: FSMContext):
@@ -422,9 +432,13 @@ async def main():
             return await m.answer(
                 "لطفاً در یک پیام بنویس: محل دقیق درد، آیا همین الان هم وجود دارد، "
                 "از چه زمانی شروع شده و شدت آن از ۱ تا ۱۰ چقدر است. "
-                "اگر حرکت خاصی درد را ایجاد می‌کند، نام آن حرکت را هم بگو."
+                "اگر حرکت خاصی درد را ایجاد می‌کند، نام آن حرکت را هم بگو.",
+                reply_markup=ReplyKeyboardRemove(),
             )
-        await m.answer("لطفاً فقط «بله» یا «خیر» پاسخ بده.")
+        await m.answer(
+            "لطفاً یکی از دو گزینه «خیر» یا «بله» را انتخاب کن.",
+            reply_markup=pain_confirm_kb(),
+        )
 
     @dp.message(PainFollowupForm.details, F.text)
     async def pain_followup_details(m: Message, state: FSMContext):
@@ -844,7 +858,8 @@ async def main():
                 await bot.send_message(
                     x["athlete_id"],
                     "🩺 یک بررسی کوتاه ایمنی: آیا در حال حاضر هنگام تمرین یا در زندگی روزمره "
-                    "درد یا ناراحتی جسمی داری؟\\nاگر نداری بنویس «خیر»؛ اگر داری بنویس «بله»."
+                    "درد یا ناراحتی جسمی داری؟\\nاگر دردی نداری «خیر» و اگر درد داری «بله» را انتخاب کن.",
+                    reply_markup=pain_confirm_kb(),
                 )
         except Exception as exc:
             print(f"Post-approval athlete notification failed: {type(exc).__name__}: {exc}")
