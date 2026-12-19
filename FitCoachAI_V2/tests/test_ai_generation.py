@@ -20,7 +20,7 @@ class WorkoutJsonGenerationTests(unittest.TestCase):
         )
 
         with patch.object(ai, "GROQ_API_KEY", "test-key"):
-            with self.assertRaisesRegex(ai.AIServiceError, "به سقف توکن رسید"):
+            with self.assertRaisesRegex(ai.WorkoutOutputTruncatedError, "به سقف توکن رسید"):
                 ai.ask({}, "برنامه تمرینی بساز", 123, output_format="workout_json")
 
         # A truncated JSON document must be rejected, never returned to the caller
