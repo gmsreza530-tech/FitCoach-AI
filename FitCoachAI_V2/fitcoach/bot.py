@@ -17,6 +17,7 @@ from fitcoach.program_formatter import format_workout_plan, validate_workout_pla
 from fitcoach.excel_import import import_excel
 from fitcoach.video_analysis import analyze_video
 from fitcoach.coach_engine import analyze_training_safety
+from fitcoach.pain_followup import normalize_pain_choice, parse_pain_callback_data
 
 class Form(StatesGroup):
     name=State(); age=State(); sex=State(); height=State(); weight=State()
@@ -87,12 +88,72 @@ def coach_kb():
       [KeyboardButton(text="🏋️ امکانات ورزشی من")]
     ], resize_keyboard=True)
 
-def pain_confirm_kb():
-    """Inline yes/no choices stay attached to the pain question in the chat."""
+def pain_confirm_kb(program_id):
+    """Build restart-safe inline choices tied to the approved workout record."""
+    program_id = int(program_id)
     return InlineKeyboardMarkup(inline_keyboard=[[
-        InlineKeyboardButton(text="خیر", callback_data="pain:no"),
-        InlineKeyboardButton(text="بله", callback_data="pain:yes"),
+        InlineKeyboardButton(text="خیر", callback_data=f"pain:no:{program_id}"),
+        InlineKeyboardButton(text="بله", callback_data=f"pain:yes:{program_id}"),
     ]])
+
+
+PAIN_CONFIRMATION_TEXT = (
+    "🩺 یک بررسی کوتاه ایمنی: آیا در حال حاضر هنگام تمرین یا در زندگی روزمره "
+    "درد یا ناراحتی جسمی داری؟\n"
+    "اگر دردی نداری «خیر» و اگر درد داری «بله» را انتخاب کن. "
+    "اگر دکمه‌ها نمایش داده نشدند، همین‌جا «خیر» یا «بله» را تایپ کن."
+)
+
+PAIN_DETAILS_TEXT = (
+    "لطفاً در یک پیام بنویس: محل دقیق درد، آیا همین الان هم وجود دارد، "
+    "از چه زمانی شروع شده و شدت آن از ۱ تا ۱۰ چقدر است. "
+    "اگر حرکت خاصی درد را ایجاد می‌کند، نام آن حرکت را هم بگو."
+)
+
+
+async def restore_pain_followup_state(state: FSMContext, program):
+    """Rebuild the follow-up context from the durable approved program record."""
+    await state.clear()
+    await state.update_data(
+        pain_program_id=int(program["id"]),
+        pain_original_plan=program["content"],
+        pain_coach_id=program["coach_id"],
+        pain_original_request=program.get("request") or "",
+    )
+    await state.set_state(PainFollowupForm.details)
+
+
+async def send_pain_confirmation(bot: Bot, chat_id: int, program_id: int):
+    """Send and verify the inline keyboard; retry attaching it if Telegram omits it."""
+    sent = await bot.send_message(
+        chat_id,
+        PAIN_CONFIRMATION_TEXT,
+        reply_markup=pain_confirm_kb(program_id),
+    )
+    markup = getattr(sent, "reply_markup", None)
+    inline_rows = getattr(markup, "inline_keyboard", None)
+    if not inline_rows:
+        logger.warning(
+            "Pain confirmation message returned without inline keyboard; retrying markup attachment"
+        )
+        try:
+            sent = await bot.edit_message_reply_markup(
+                chat_id=chat_id,
+                message_id=sent.message_id,
+                reply_markup=pain_confirm_kb(program_id),
+            )
+        except Exception:
+            logger.exception("Could not attach pain confirmation inline keyboard")
+    markup = getattr(sent, "reply_markup", None)
+    inline_rows = getattr(markup, "inline_keyboard", None)
+    logger.info(
+        "Pain confirmation delivered: chat_id=%s program_id=%s message_id=%s inline_keyboard_attached=%s",
+        chat_id,
+        program_id,
+        getattr(sent, "message_id", None),
+        bool(inline_rows),
+    )
+    return sent
 
 
 def is_coach(uid): return uid in COACH_IDS or uid in ADMIN_IDS
@@ -393,12 +454,7 @@ async def main():
                     pain_original_request=question,
                 )
                 await state.set_state(PainFollowupForm.confirm)
-                await m.answer(
-                    "🩺 یک بررسی کوتاه ایمنی: آیا در حال حاضر هنگام تمرین یا در زندگی روزمره "
-                    "درد یا ناراحتی جسمی داری؟\n"
-                    "اگر دردی نداری «خیر» و اگر درد داری «بله» را انتخاب کن.",
-                    reply_markup=pain_confirm_kb(),
-                )
+                await send_pain_confirmation(bot, m.chat.id, pid)
     @dp.message(F.text=="🏋️ برنامه تمرین")
     async def workout(m, state: FSMContext):
         await generate(m,"workout","برنامه تمرینی هفتگی شخصی‌سازی‌شده با جزئیات روزها، حرکت، ست، تکرار، استراحت، RIR و نکات فرم اجرا طراحی کن. محدودیت‌های پزشکی را در نظر بگیر.",state)
@@ -406,12 +462,24 @@ async def main():
     async def food(m): await generate(m,"nutrition","راهنمای تغذیه عمومی و قابل اجرا برای هدف من بده؛ نمونه وعده و منابع پروتئین ارائه کن. رژیم افراطی نده.")
 
 
-    @dp.callback_query(PainFollowupForm.confirm, F.data.in_({"pain:no", "pain:yes"}))
+    @dp.callback_query(F.data.startswith("pain:"))
     async def pain_followup_choice(c: CallbackQuery, state: FSMContext):
-        # Inline buttons are attached to the question itself, so they remain visible
-        # even when the Telegram reply keyboard is collapsed or hidden.
+        parsed = parse_pain_callback_data(c.data)
+        if not parsed:
+            return await c.answer("این گزینه معتبر نیست.", show_alert=True)
+        choice, program_id = parsed
+        program = get_program(program_id)
+        if (
+            not program
+            or int(program.get("athlete_id") or 0) != c.from_user.id
+            or program.get("kind") != "workout"
+            or program.get("status") != "approved"
+            or (c.message and c.message.chat.id != c.from_user.id)
+        ):
+            return await c.answer("این درخواست معتبر یا متعلق به حساب تو نیست.", show_alert=True)
+
         await c.answer()
-        if c.data == "pain:no":
+        if choice == "no":
             await state.clear()
             if c.message:
                 await c.message.edit_reply_markup(reply_markup=None)
@@ -420,22 +488,57 @@ async def main():
                     reply_markup=kb(show_coach_entry=is_coach(c.from_user.id)),
                 )
             return
-        await state.set_state(PainFollowupForm.details)
+
+        # The program ID in callback_data lets us recover after a process restart,
+        # even though the configured FSM storage is in-memory.
+        await restore_pain_followup_state(state, program)
         if c.message:
             await c.message.edit_reply_markup(reply_markup=None)
-            await c.message.answer(
-                "لطفاً در یک پیام بنویس: محل دقیق درد، آیا همین الان هم وجود دارد، "
-                "از چه زمانی شروع شده و شدت آن از ۱ تا ۱۰ چقدر است. "
-                "اگر حرکت خاصی درد را ایجاد می‌کند، نام آن حرکت را هم بگو.",
-                reply_markup=ReplyKeyboardRemove(),
-            )
+            await c.message.answer(PAIN_DETAILS_TEXT, reply_markup=ReplyKeyboardRemove())
 
     @dp.message(PainFollowupForm.confirm, F.text)
-    async def pain_followup_invalid_text(m: Message):
-        await m.answer(
-            "برای پاسخ، یکی از دو دکمه متصل به همین پیام را انتخاب کن: «خیر» یا «بله».",
-            reply_markup=pain_confirm_kb(),
-        )
+    async def pain_followup_text_choice(m: Message, state: FSMContext):
+        choice = normalize_pain_choice(m.text)
+        if not choice:
+            data = await state.get_data()
+            program_id = data.get("pain_program_id")
+            await m.answer(
+                "پاسخ را دقیقاً با «خیر» یا «بله» وارد کن؛ یا از دکمه‌های زیر سؤال استفاده کن.",
+                reply_markup=pain_confirm_kb(program_id) if program_id else None,
+            )
+            return
+
+        if choice == "no":
+            await state.clear()
+            await m.answer(
+                "✅ ثبت شد؛ در حال حاضر دردی گزارش نکردی. هر زمان خواستی می‌توانی از منوی اصلی ادامه بدهی.",
+                reply_markup=kb(show_coach_entry=is_coach(m.from_user.id)),
+            )
+            return
+
+        data = await state.get_data()
+        try:
+            program_id = int(data.get("pain_program_id"))
+        except (TypeError, ValueError):
+            await state.clear()
+            return await m.answer(
+                "اطلاعات پیگیری این برنامه در دسترس نیست. لطفاً از مربی بخواه برنامه را دوباره بررسی کند.",
+                reply_markup=kb(show_coach_entry=is_coach(m.from_user.id)),
+            )
+        program = get_program(program_id)
+        if (
+            not program
+            or int(program.get("athlete_id") or 0) != m.from_user.id
+            or program.get("kind") != "workout"
+            or program.get("status") != "approved"
+        ):
+            await state.clear()
+            return await m.answer(
+                "برنامه مربوط به این پیگیری پیدا نشد؛ لطفاً با مربی تماس بگیر.",
+                reply_markup=kb(show_coach_entry=is_coach(m.from_user.id)),
+            )
+        await restore_pain_followup_state(state, program)
+        await m.answer(PAIN_DETAILS_TEXT, reply_markup=ReplyKeyboardRemove())
 
     @dp.message(PainFollowupForm.details, F.text)
     async def pain_followup_details(m: Message, state: FSMContext):
@@ -852,12 +955,7 @@ async def main():
                     pain_original_request=x.get("request") or "",
                 )
                 await athlete_state.set_state(PainFollowupForm.confirm)
-                await bot.send_message(
-                    x["athlete_id"],
-                    "🩺 یک بررسی کوتاه ایمنی: آیا در حال حاضر هنگام تمرین یا در زندگی روزمره "
-                    "درد یا ناراحتی جسمی داری؟\\nاگر دردی نداری «خیر» و اگر درد داری «بله» را انتخاب کن.",
-                    reply_markup=pain_confirm_kb(),
-                )
+                await send_pain_confirmation(bot, int(x["athlete_id"]), pid)
         except Exception as exc:
             print(f"Post-approval athlete notification failed: {type(exc).__name__}: {exc}")
         await m.answer("برنامه تأیید شد.")
