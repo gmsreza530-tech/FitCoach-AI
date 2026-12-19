@@ -8,7 +8,10 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.storage.memory import MemoryStorage
 from fitcoach.config import BOT_TOKEN,COACH_IDS,ADMIN_IDS,APPROVAL_MODE,UPLOAD_DIR,SUBSCRIPTION_DAYS,SUBSCRIPTION_PLAN_LIMIT,FREE_MODE
 from fitcoach.db import *
-from fitcoach.ai import ask, analyze_body_photo
+import logging
+from fitcoach.ai import ask, analyze_body_photo, AIServiceError, WorkoutOutputTruncatedError
+
+logger = logging.getLogger(__name__)
 from fitcoach.ai_runtime import run_ai_for_user, AIRequestBusy, AIQueueFull
 from fitcoach.program_formatter import format_workout_plan, validate_workout_plan, WorkoutFormatError, _profile_days
 from fitcoach.excel_import import import_excel
@@ -255,7 +258,7 @@ async def main():
 
             # A second provider call can compound a Groq rate-limit or capacity error.
             # Keep one generation attempt; local validation remains mandatory before save.
-            for attempt in range(1):
+            for attempt in range(2):
                 retry_question = question
                 if validation_error:
                     expected_sessions = p.get("days")
@@ -273,6 +276,13 @@ async def main():
                         + " یک برنامه کامل و تازه تولید کن؛ فقط JSON معتبر با تمام فیلدهای اجباری. "
                         "خروجی قبلی را ادامه نده، تعداد جلسات را تغییر نده و متن ناقص را تکرار نکن."
                     )
+                    if attempt > 0:
+                        retry_question += (
+                            " برای جلوگیری از قطع‌شدن خروجی، JSON را فشرده تولید کن: "
+                            "در هر جلسه حداقل تعداد مجاز حرکت را انتخاب کن، نکته هر حرکت حداکثر ۸۰ نویسه، "
+                            "گرم‌کردن و سردکردن کوتاه، حداکثر ۳ نکته عمومی و دقیقاً ۲ نکته تطبیق. "
+                            "هیچ فیلد اجباری یا قاعده ایمنی را حذف نکن."
+                        )
 
                 try:
                     raw_answer = await run_ai_for_user(
@@ -282,9 +292,18 @@ async def main():
                     return await m.answer("درخواست قبلی تو هنوز در حال پردازش است؛ لطفاً تا دریافت پاسخ صبر کن. سهمیه‌ای مصرف نشده است.")
                 except AIQueueFull:
                     return await m.answer("تعداد درخواست‌های هم‌زمان زیاد است و صف موقتاً پر شده؛ چند دقیقه بعد دوباره تلاش کن. سهمیه‌ای مصرف نشده است.")
+                except WorkoutOutputTruncatedError:
+                    if attempt == 0:
+                        validation_error = "خروجی قبلی به سقف طول سرویس رسید؛ نسخه فشرده‌تری با توضیحات کوتاه‌تر تولید کن."
+                        continue
+                    logger.warning("Workout generation stopped after repeated output truncation")
+                    return await m.answer("ساخت برنامه به محدودیت طول سرویس رسید و برنامه‌ای ذخیره نشد. کمی بعد دوباره تلاش کن.")
+                except AIServiceError as exc:
+                    logger.warning("Workout AI provider rejected request: error_type=%s", type(exc).__name__)
+                    return await m.answer("سرویس هوش مصنوعی موقتاً نتوانست برنامه را بسازد. کمی بعد دوباره تلاش کن.")
                 except Exception as exc:
-                    print(f"Workout AI provider failure: {type(exc).__name__}: {exc}")
-                    return await m.answer("سرویس هوش مصنوعی موقتاً پاسخ نداد. هیچ سهمیه‌ای مصرف نشد؛ چند دقیقه بعد دوباره تلاش کن.")
+                    logger.error("Workout AI generation failed: error_type=%s", type(exc).__name__)
+                    return await m.answer("سرویس هوش مصنوعی موقتاً پاسخ نداد. هیچ برنامه‌ای ذخیره نشد؛ چند دقیقه بعد دوباره تلاش کن.")
                 try:
                     quality_warnings = validate_workout_plan(raw_answer, p)
                     answer = format_workout_plan(raw_answer, p)
@@ -292,9 +311,9 @@ async def main():
                     break
                 except WorkoutFormatError as exc:
                     validation_error = str(exc)
-                    print(
-                        f"Workout validation failed (attempt {attempt + 1}/2): "
-                        f"{validation_error}; raw_length={len(raw_answer or '')}"
+                    logger.warning(
+                        "Workout validation failed: attempt=%s raw_chars=%s error_type=%s",
+                        attempt + 1, len(raw_answer or ""), type(exc).__name__,
                     )
 
             if answer is None:

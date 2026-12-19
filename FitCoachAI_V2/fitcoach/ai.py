@@ -13,6 +13,9 @@ logger = logging.getLogger(__name__)
 class AIServiceError(RuntimeError):
     """Raised when the model provider fails; callers must not treat it as bad JSON."""
 
+class WorkoutOutputTruncatedError(AIServiceError):
+    """Raised when the provider truncates a structured workout response."""
+
 
 SYSTEM = """
 تو FitCoach AI هستی؛ دستیار هوشمند تمرین و تغذیه زیر نظر مربی.
@@ -327,7 +330,7 @@ def ask(
             # Chat output tokens count toward Groq's TPM reservation too.
             # Keep ordinary coaching replies modest; workout JSON retains its larger
             # output allowance and existing structured-output behavior.
-            output_tokens = 4000 if output_format == "workout_json" else 1200
+            output_tokens = 8000 if output_format == "workout_json" else 1200
             try:
                 response = client.chat.completions.create(
                     model=GROQ_MODEL,
@@ -360,7 +363,7 @@ def ask(
                 )
                 if finish_reason == "length":
                     logger.warning("Workout JSON output reached the provider token limit; rejecting incomplete output")
-                    raise AIServiceError("خروجی برنامه به سقف توکن رسید و ناقص ماند؛ برنامه‌ای ذخیره یا ارسال نشد. دوباره تلاش کن.")
+                    raise WorkoutOutputTruncatedError("خروجی برنامه به سقف توکن رسید و ناقص ماند؛ برنامه‌ای ذخیره یا ارسال نشد. دوباره تلاش کن.")
             if part:
                 answer_parts.append(part)
 
@@ -453,5 +456,5 @@ def ask(
                 "سرویس نتوانست خروجی ساختاریافته برنامه را تولید کند؛ برنامه‌ای ذخیره یا ارسال نشد. کمی بعد دوباره تلاش کن."
             ) from error
         raise AIServiceError(
-            f"سرویس هوش مصنوعی موقتاً در دسترس نیست ({type(error).__name__})."
+            "سرویس هوش مصنوعی موقتاً در دسترس نیست. چند دقیقه بعد دوباره تلاش کن."
         ) from error
