@@ -1,0 +1,24 @@
+#cloud-config
+package_update: true
+package_upgrade: true
+packages:
+  - docker.io
+  - docker-compose-v2
+  - git
+  - ca-certificates
+  - curl
+
+runcmd:
+  - systemctl enable --now docker
+  - usermod -aG docker ubuntu
+  - mkdir -p /opt
+  - |
+    if [ ! -d /opt/FitCoach-AI/.git ]; then
+      git clone --depth 1 --branch gms-ai-v1-bootstrap https://github.com/gmsreza530-tech/FitCoach-AI.git /opt/FitCoach-AI
+    else
+      git -C /opt/FitCoach-AI fetch origin gms-ai-v1-bootstrap
+      git -C /opt/FitCoach-AI checkout gms-ai-v1-bootstrap
+      git -C /opt/FitCoach-AI reset --hard origin/gms-ai-v1-bootstrap
+    fi
+  - mkdir -p /opt/FitCoach-AI/GMS_AI/data
+  - chown -R ubuntu:ubuntu /opt/FitCoach-AI
