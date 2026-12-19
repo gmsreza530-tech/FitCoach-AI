@@ -80,6 +80,22 @@ class WorkoutJsonGenerationTests(unittest.TestCase):
         self.assertIn("روزهای استراحت را اصلاً داخل weekly_schedule قرار نده", system_text)
 
     @patch("fitcoach.ai.search_knowledge", return_value=[])
+    @patch("fitcoach.ai.Groq")
+    def test_rate_limit_preserves_retry_after_hint(self, groq_mock, _knowledge):
+        provider_error = RuntimeError("rate limited")
+        provider_error.status_code = 429
+        provider_error.body = {"error": {"code": "rate_limit_exceeded"}}
+        provider_error.response = SimpleNamespace(headers={"retry-after": "5.64"})
+        groq_mock.return_value.chat.completions.create.side_effect = provider_error
+
+        with patch.object(ai, "GROQ_API_KEY", "test-key"):
+            with self.assertRaises(ai.AIRateLimitError) as caught:
+                ai.ask({}, "برنامه تمرینی بساز", 123, output_format="workout_json")
+
+        self.assertAlmostEqual(caught.exception.retry_after, 5.64)
+        self.assertEqual(groq_mock.return_value.chat.completions.create.call_count, 1)
+
+    @patch("fitcoach.ai.search_knowledge", return_value=[])
     @patch("fitcoach.ai.Groq", side_effect=RuntimeError("provider unavailable"))
     def test_provider_failure_raises_typed_error_instead_of_bad_json(self, _groq, _knowledge):
         with patch.object(ai, "GROQ_API_KEY", "test-key"):
