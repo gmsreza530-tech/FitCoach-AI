@@ -127,7 +127,7 @@ class WorkoutJsonGenerationTests(unittest.TestCase):
         self.assertEqual(groq_mock.return_value.chat.completions.create.call_count, 1)
         kwargs = groq_mock.return_value.chat.completions.create.call_args.kwargs
         self.assertNotIn("response_format", kwargs)
-        self.assertEqual(kwargs["max_tokens"], 8000)
+        self.assertEqual(kwargs["max_tokens"], 4300)
         self.assertNotIn("response_format", kwargs)
 
     @patch("fitcoach.ai.search_knowledge", return_value=[])
