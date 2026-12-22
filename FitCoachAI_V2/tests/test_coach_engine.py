@@ -8,6 +8,8 @@ class CoachEngineTests(unittest.TestCase):
         result = analyze_training_safety(
             limitations="خیر",
             training_history="زیر سینه دمبل | یادداشت: سرشونم درد میومد",
+            current_pain_status="current",
+            current_pain_details="درد فعلی شانه",
         )
         self.assertEqual(result["region"], "shoulder")
         self.assertTrue({"horizontal_push", "vertical_push", "horizontal_pull", "vertical_pull"}.issubset(set(result["blocked_patterns"])))
@@ -38,7 +40,8 @@ class CoachEngineTests(unittest.TestCase):
         )
         self.assertTrue(result["progression_decisions"])
         self.assertEqual(result["progression_decisions"][0]["decision"], "stop_and_review")
-        self.assertEqual(result["region"], "shoulder")
+        self.assertIsNone(result["region"])
+        self.assertTrue(result["needs_clarification"])
 
 
 
