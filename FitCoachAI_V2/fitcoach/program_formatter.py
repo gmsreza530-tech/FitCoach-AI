@@ -21,6 +21,7 @@ PUSH_PATTERNS = {"horizontal_push", "vertical_push"}
 PULL_PATTERNS = {"horizontal_pull", "vertical_pull"}
 EXERCISE_NAME_FIXES = {
     "پرس دمبل زیر سینه": "پرس زیرسینه دمبل",
+    "پرس پا (Leg Extension)": "جلوپا دستگاه (Leg Extension)",
     "بارفیکس دمبل": "زیربغل دمبل تک‌دست",
     "بارفیکس دمبل خم": "زیربغل دمبل خم",
     "کابل ردیف نشسته": "قایقی سیم‌کش نشسته",
