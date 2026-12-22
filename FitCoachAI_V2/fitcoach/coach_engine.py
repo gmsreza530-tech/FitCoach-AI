@@ -34,22 +34,46 @@ def analyze_training_safety(
     limitations: Any = "",
     medication: Any = "",
     training_history: Any = "",
+    current_pain_status: Any = "unknown",
+    current_pain_details: Any = "",
 ) -> Dict[str, Any]:
-    """Extract conservative exercise constraints from declared limits and recent logs."""
-    source = "\n".join((_text(limitations), _text(training_history)))
-    for phrase in NO_PAIN:
-        source = source.replace(phrase, "")
-    pain_context = "\n".join(line for line in source.splitlines() if _contains_any(line, PAIN_WORDS))
-    has_pain_signal = bool(pain_context)
+    """Separate historical pain mentions from an explicitly confirmed current problem.
+
+    This is a conservative training-screening helper, not a medical diagnosis.
+    A historical workout note never becomes an active restriction until the
+    athlete confirms current pain and supplies enough location information.
+    """
+    limitations_text = _text(limitations)
+    history_text = _text(training_history)
+    details_text = _text(current_pain_details)
+    status = _text(current_pain_status)
+    if status in {"no", "none", "resolved", "بدون درد", "برطرف شده", "خیر"}:
+        status = "resolved"
+    elif status in {"yes", "active", "current", "بله", "درد دارم"}:
+        status = "current"
+    else:
+        status = "unknown"
+
+    def pain_lines(value: str) -> str:
+        source = value
+        for phrase in NO_PAIN:
+            source = source.replace(phrase, "")
+        return "\\n".join(line for line in source.splitlines() if _contains_any(line, PAIN_WORDS))
+
+    limitation_pain = pain_lines(limitations_text)
+    history_pain = pain_lines(history_text)
+    historical_pain_signal = bool(limitation_pain or history_pain)
+    reported_pain = bool(details_text or historical_pain_signal)
+    active_pain = status == "current"
+    needs_clarification = status == "unknown" and historical_pain_signal
+    pain_context = details_text if active_pain else ""
 
     region = None
     blocked_patterns: List[str] = []
     reason = ""
-    needs_clarification = False
-
-    if has_pain_signal:
-        # Detect every declared region, not only the first one. A multi-region
-        # report must combine restrictions rather than silently dropping areas.
+    if active_pain:
+        if not pain_context:
+            pain_context = limitation_pain or history_pain
         detected: List[tuple[str, set[str], str]] = []
         if _contains_any(pain_context, SHOULDER_WORDS):
             detected.append(("shoulder", PUSH_PULL_PATTERNS, "شانه/سرشانه"))
@@ -76,25 +100,27 @@ def analyze_training_safety(
                 combined.update(patterns)
             blocked_patterns = sorted(combined)
             labels = "، ".join(item[2] for item in detected)
-            reason = f"درد یا ناراحتی در ناحیه {labels} گزارش شده است؛ محدودیت‌ها به‌صورت محافظه‌کارانه ترکیب شدند."
+            reason = f"درد فعلی در ناحیه {labels} گزارش شده است؛ الگوهای مرتبط برای بررسی بیشتر محدود شدند."
         else:
             needs_clarification = True
-            reason = "درد یا ناراحتی ثبت شده اما محل آن مشخص نیست؛ پیش از طراحی برنامه باید محل و وضعیت آن روشن شود."
+            reason = "درد فعلی تأیید شده اما محل آن مشخص نیست؛ پیش از طراحی برنامه باید محل درد روشن شود."
+    elif needs_clarification:
+        reason = "در سوابق تمرین یا محدودیت‌ها سابقه درد وجود دارد، اما وضعیت فعلی آن مشخص نیست."
+    elif status == "resolved" and historical_pain_signal:
+        reason = "سابقه درد حفظ شده است؛ ورزشکار اعلام کرده در حال حاضر درد ندارد."
 
     data_quality_warnings = []
     progression_decisions = []
-    # Validate every RIR mention, including compact summaries that do not use
-    # the full workout-log line format.
-    for match in re.finditer(r"RIR\s*[:=]\s*([0-9]+(?:\.[0-9]+)?)", str(training_history or ""), re.IGNORECASE):
+    for match in re.finditer(r"RIR\\s*[:=]\\s*([0-9]+(?:\\.[0-9]+)?)", str(training_history or ""), re.IGNORECASE):
         rir_check = classify_rir(match.group(1))
         if not rir_check["usable"]:
             data_quality_warnings.append(rir_check["reason"])
     for line in str(training_history or "").splitlines():
         if not line.lstrip().startswith("- ") or "| ست:" not in line:
             continue
-        exercise_match = re.search(r":\s*([^|]+)\s*\|\s*ست:", line)
+        exercise_match = re.search(r":\\s*([^|]+)\\s*\\|\\s*ست:", line)
         fields = re.search(
-            r"\|\s*ست:\s*([^|]+)\|\s*تکرار:\s*([^|]+)\|\s*وزنه:\s*([^ ]+)\s*کیلوگرم\s*\|\s*RIR:\s*([^|]+)\|\s*یادداشت:\s*(.*)",
+            r"\\|\\s*ست:\\s*([^|]+)\\|\\s*تکرار:\\s*([^|]+)\\|\\s*وزنه:\\s*([^ ]+)\\s*کیلوگرم\\s*\\|\\s*RIR:\\s*([^|]+)\\|\\s*یادداشت:\\s*(.*)",
             line,
         )
         if not exercise_match or not fields:
@@ -105,28 +131,30 @@ def analyze_training_safety(
             fields.group(3).strip(), fields.group(4).strip(),
             fields.group(5).strip(),
         )
-        decision = progression_guidance(
-            exercise, weight, reps, None if rir == "نامشخص" else rir, notes
-        )
+        decision = progression_guidance(exercise, weight, reps, None if rir == "نامشخص" else rir, notes)
         progression_decisions.append(decision)
         if not decision["rir"]["usable"] and rir != "نامشخص":
             data_quality_warnings.append(decision["rir"]["reason"])
         if len(progression_decisions) >= 8:
             break
+
     med = _text(medication)
     medication_flag = med not in ("", "خیر", "ندارد", "no", "none", "مصرف نمی‌کنم")
+    limitations_declared = limitations_text not in ("", "خیر", "ندارد", "no", "none")
     return {
-        "pain_signal": bool(has_pain_signal),
+        "pain_signal": bool(active_pain or needs_clarification),
+        "active_pain": active_pain,
+        "historical_pain_signal": historical_pain_signal,
+        "pain_status": status,
         "region": region,
         "blocked_patterns": blocked_patterns,
         "reason": reason,
         "needs_clarification": needs_clarification,
-        "requires_coach_review": bool(has_pain_signal or medication_flag or _text(limitations) not in ("", "خیر", "ندارد", "no", "none")),
+        "requires_coach_review": bool(reported_pain or medication_flag or limitations_declared),
         "medication_declared": medication_flag,
         "data_quality_warnings": list(dict.fromkeys(data_quality_warnings)),
         "progression_decisions": progression_decisions,
     }
-
 
 def classify_rir(value: Any) -> Dict[str, Any]:
     """Only standard RIR values 0..5 are usable for progression decisions."""
