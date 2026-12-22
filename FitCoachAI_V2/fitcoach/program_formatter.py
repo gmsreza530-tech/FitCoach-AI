@@ -20,7 +20,7 @@ MUSCLE_GROUPS = {
 PUSH_PATTERNS = {"horizontal_push", "vertical_push"}
 PULL_PATTERNS = {"horizontal_pull", "vertical_pull"}
 EXERCISE_NAME_FIXES = {
-    "پرس دمبل زیر سینه": "پرس بالا سینه دمبل",
+    "پرس دمبل زیر سینه": "پرس زیرسینه دمبل",
     "بارفیکس دمبل": "زیربغل دمبل تک‌دست",
     "بارفیکس دمبل خم": "زیربغل دمبل خم",
     "کابل ردیف نشسته": "قایقی سیم‌کش نشسته",
@@ -173,10 +173,7 @@ def validate_workout_plan(payload: Any, profile: Dict[str, Any] | None = None) -
         safety_context = profile.get("safety_context") or {}
         # A recorded limitation alone must not disable the session-quality gate.
         # Only an explicit safety escalation permits a reduced exercise count.
-        review_required = bool(safety_context.get("requires_coach_review"))
         minimum_exercises = 4 if expected_days is not None and expected_days >= 3 else 3
-        if review_required:
-            minimum_exercises = 1
         if not isinstance(exercises, list) or not minimum_exercises <= len(exercises) <= 10:
             raise WorkoutFormatError(
                 f"روز «{day_name}» برای این پروفایل باید بین {minimum_exercises} تا ۱۰ حرکت داشته باشد؛ "
@@ -243,8 +240,18 @@ def validate_workout_plan(payload: Any, profile: Dict[str, Any] | None = None) -
             warnings.append(f"در «{day_name}» بیش از یک حرکت کشش عمودی وجود دارد؛ تنوع و هم‌پوشانی بررسی شود.")
 
     safety_context = profile.get("safety_context") or {}
-    if expected_days is not None and expected_days >= 3 and not safety_context.get("requires_coach_review"):
+    if expected_days is not None and expected_days >= 3:
         required_muscles = {"chest", "back", "shoulders", "quadriceps", "hamstrings", "glutes", "core"}
+        blocked = set(safety_context.get("blocked_patterns") or [])
+        # If every upper-body push/pull pattern is medically restricted, do not
+        # demand contraindicated muscle coverage; the remaining plan must still
+        # cover the major lower-body and core groups and pass per-day checks.
+        if PUSH_PATTERNS.union(PULL_PATTERNS).issubset(blocked):
+            required_muscles.difference_update({"chest", "back", "shoulders"})
+            warnings.append(
+                "به‌دلیل محدودیت فعال الگوهای بالاتنه، پوشش کامل بالاتنه ممکن نیست؛ "
+                "پیش از اجرای برنامه، مربی/متخصص باید جایگزین ایمن را بررسی کند."
+            )
         missing_muscles = sorted(required_muscles - set(weekly_sets))
         if missing_muscles:
             raise WorkoutFormatError(
