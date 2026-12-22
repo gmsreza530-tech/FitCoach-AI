@@ -33,6 +33,7 @@ class DeleteForm(StatesGroup): confirm=State()
 class BodyPhotoForm(StatesGroup): consent=State(); view=State(); photo=State()
 class ExtendedMeasurementForm(StatesGroup): hip=State(); shoulder=State(); forearm=State(); calf=State(); neck=State()
 class PainFollowupForm(StatesGroup): confirm=State(); details=State()
+class PreWorkoutPainForm(StatesGroup): confirm=State(); details=State()
 
 def split_telegram_text(text, limit=3900):
     """Split long plain-text replies without dropping content."""
@@ -87,6 +88,14 @@ def coach_kb():
       [KeyboardButton(text="📚 دانش اختصاصی"), KeyboardButton(text="📤 راهنمای بارگذاری دانش")],
       [KeyboardButton(text="🏋️ امکانات ورزشی من")]
     ], resize_keyboard=True)
+
+def pre_workout_pain_kb():
+    """Inline choices for clarifying whether a historical pain report is current."""
+    return InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text="درد ندارم", callback_data="prepain:no"),
+        InlineKeyboardButton(text="هنوز درد دارم", callback_data="prepain:yes"),
+    ]])
+
 
 def pain_confirm_kb(program_id):
     """Build restart-safe inline choices tied to the approved workout record."""
@@ -296,23 +305,26 @@ async def main():
         if training_context:
             p["training_history"] = training_context
         if kind == "workout":
+            pain_record = get_pain_status(m.from_user.id)
             safety = analyze_training_safety(
-                p.get("limitations"), p.get("medication"), p.get("training_history")
+                p.get("limitations"),
+                p.get("medication"),
+                p.get("training_history"),
+                current_pain_status=pain_record.get("status", "unknown"),
+                current_pain_details=pain_record.get("details", ""),
             )
             p["safety_context"] = safety
-            # A vague pain report is a clarification gate, not a model-format error.
-            # Do not spend provider tokens or retry until the athlete updates the profile.
-            if safety.get("pain_signal") and safety.get("needs_clarification"):
+            # Historical pain is not an active restriction until the athlete confirms
+            # the current state. Stop before AI/quota and ask with inline choices.
+            if safety.get("needs_clarification"):
+                if state is not None:
+                    await state.clear()
+                    await state.update_data(pre_workout_question=question)
+                    await state.set_state(PreWorkoutPainForm.confirm)
                 return await m.answer(
-                    "در اطلاعات تمرینی‌ات به درد یا ناراحتی اشاره شده، اما محل آن مشخص نیست. "
-                    "برای جلوگیری از پیشنهاد حرکت نامناسب، فعلاً برنامه ساخته نمی‌شود و سهمیه‌ای هم مصرف نمی‌شود.\n\n"
-                    "لطفاً از بخش «تکمیل پروفایل»، قسمت «محدودیت‌ها»، این موارد را دقیق ثبت کن:\n"
-                    "۱) محل درد (مثلاً شانه، زانو، کمر یا مچ)\n"
-                    "۲) سمت بدن (چپ، راست یا هر دو)\n"
-                    "۳) آیا درد هنوز وجود دارد یا برطرف شده؟\n"
-                    "۴) چه حرکت یا فعالیتی آن را تشدید می‌کند؟\n\n"
-                    "اگر درد شدید، ناگهانی یا همراه با علائم نگران‌کننده است، تمرین را متوقف کن و ارزیابی پزشکی بگیر. "
-                    "پس از اصلاح پروفایل، دوباره درخواست برنامه بده."
+                    "🩺 در سوابق تمرینی یا محدودیت‌ها سابقه درد ثبت شده است، اما مشخص نیست اکنون هم وجود دارد یا خیر.\n"
+                    "برای ایمنی، قبل از ساخت برنامه وضعیت فعلی را مشخص کن. هیچ درخواست AI یا سهمیه‌ای مصرف نمی‌شود.",
+                    reply_markup=pre_workout_pain_kb(),
                 )
         if kind == "workout" and _profile_days(p) is None:
             return await m.answer(
@@ -461,6 +473,64 @@ async def main():
     @dp.message(F.text=="🥗 راهنمای تغذیه")
     async def food(m): await generate(m,"nutrition","راهنمای تغذیه عمومی و قابل اجرا برای هدف من بده؛ نمونه وعده و منابع پروتئین ارائه کن. رژیم افراطی نده.")
 
+
+    @dp.callback_query(F.data.startswith("prepain:"))
+    async def pre_workout_pain_choice(c: CallbackQuery, state: FSMContext):
+        if not c.message or c.message.chat.id != c.from_user.id:
+            return await c.answer("این گزینه فقط در گفت‌وگوی خصوصی با ربات معتبر است.", show_alert=True)
+        choice = str(c.data or "").split(":", 1)[-1]
+        if choice not in {"yes", "no"} or not profile(c.from_user.id):
+            return await c.answer("این درخواست معتبر نیست؛ دوباره برنامه تمرین را باز کن.", show_alert=True)
+        await c.answer()
+        await c.message.edit_reply_markup(reply_markup=None)
+        if choice == "no":
+            # Keep all old workout notes and limitations. Only record that the
+            # athlete currently reports no pain; this is not a medical clearance.
+            save_pain_status(c.from_user.id, "resolved", "")
+            await state.clear()
+            return await c.message.answer(
+                "ثبت شد: در حال حاضر دردی گزارش نکردی. سوابق قبلی و محدودیت‌های پزشکی حذف نشده‌اند. "
+                "برای ساخت برنامه، دوباره «🏋️ برنامه تمرین» را بزن.",
+                reply_markup=kb(show_coach_entry=is_coach(c.from_user.id)),
+            )
+        await state.clear()
+        await state.set_state(PreWorkoutPainForm.details)
+        await c.message.answer(
+            "متوجه شدم. لطفاً محل درد، سمت بدن، شدت تقریبی از ۱ تا ۱۰، مدت شروع و حرکت یا فعالیت تشدیدکننده را بنویس. "
+            "اگر درد شدید، ناگهانی یا همراه با بی‌حسی/تورم قابل‌توجه است، تمرین را متوقف کن و ارزیابی پزشکی بگیر."
+        )
+
+    @dp.message(PreWorkoutPainForm.details, F.text)
+    async def pre_workout_pain_details(m: Message, state: FSMContext):
+        report = (m.text or "").strip()[:900]
+        if len(report) < 4:
+            return await m.answer("لطفاً محل و وضعیت درد را واضح‌تر توضیح بده.")
+        data = await state.get_data()
+        previous = str(data.get("pre_pain_report") or "").strip()
+        combined = (previous + "\n" + report).strip() if previous else report
+        p = profile(m.from_user.id)
+        if not p:
+            await state.clear()
+            return await m.answer("پروفایل پیدا نشد؛ ابتدا آن را تکمیل کن.")
+        safety = analyze_training_safety(
+            p.get("limitations"), p.get("medication"), p.get("training_history"),
+            current_pain_status="current", current_pain_details=combined,
+        )
+        if safety.get("needs_clarification"):
+            await state.update_data(pre_pain_report=combined)
+            return await m.answer(
+                "محل درد را نتوانستم با اطمینان تشخیص بدهم. نام دقیق ناحیه را مشخص کن؛ "
+                "مثلاً شانه، زانو، کمر، آرنج، مچ دست یا لگن."
+            )
+        save_pain_status(m.from_user.id, "current", combined)
+        await state.clear()
+        return await m.answer(
+            "اطلاعات درد فعلی ثبت شد. سابقه و محدودیت‌های قبلی حفظ شده‌اند و هنگام ساخت برنامه، "
+            "الگوهای مرتبط محدود و برنامه برای بازبینی مربی علامت‌گذاری می‌شود. "
+            "اگر درد شدید یا رو به تشدید است، تمرین نکن و ارزیابی پزشکی بگیر. "
+            "پس از بررسی وضعیت، دوباره درخواست برنامه بده.",
+            reply_markup=kb(show_coach_entry=is_coach(m.from_user.id)),
+        )
 
     @dp.callback_query(F.data.startswith("pain:"))
     async def pain_followup_choice(c: CallbackQuery, state: FSMContext):
