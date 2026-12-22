@@ -154,7 +154,7 @@ def analyze_training_safety(
         "blocked_patterns": blocked_patterns,
         "reason": reason,
         "needs_clarification": needs_clarification,
-        "requires_coach_review": bool(reported_pain or medication_flag or limitations_declared),
+        "requires_coach_review": bool(active_pain or needs_clarification or medication_flag or limitations_declared),
         "medication_declared": medication_flag,
         "data_quality_warnings": list(dict.fromkeys(data_quality_warnings)),
         "progression_decisions": progression_decisions,
