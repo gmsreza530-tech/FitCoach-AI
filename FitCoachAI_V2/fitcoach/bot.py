@@ -33,7 +33,7 @@ class DeleteForm(StatesGroup): confirm=State()
 class BodyPhotoForm(StatesGroup): consent=State(); view=State(); photo=State()
 class ExtendedMeasurementForm(StatesGroup): hip=State(); shoulder=State(); forearm=State(); calf=State(); neck=State()
 class PainFollowupForm(StatesGroup): confirm=State(); details=State()
-class PreWorkoutPainForm(StatesGroup): confirm=State(); details=State()
+class PreWorkoutPainForm(StatesGroup): details=State()
 
 def split_telegram_text(text, limit=3900):
     """Split long plain-text replies without dropping content."""
