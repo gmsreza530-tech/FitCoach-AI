@@ -66,6 +66,12 @@ class WorkoutQualityTests(unittest.TestCase):
             "پرس زیرسینه دمبل",
         )
 
+    def test_leg_extension_is_not_mislabeled_as_leg_press(self):
+        self.assertEqual(
+            _canonical_exercise_name("پرس پا (Leg Extension)"),
+            "جلوپا دستگاه (Leg Extension)",
+        )
+
     def test_coach_review_does_not_bypass_minimum_exercise_count(self):
         payload = {
             "adaptation_notes": ["نیازمند بازبینی مربی"],
