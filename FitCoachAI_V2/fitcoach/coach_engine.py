@@ -58,15 +58,19 @@ def analyze_training_safety(
         source = value
         for phrase in NO_PAIN:
             source = source.replace(phrase, "")
-        return "\\n".join(line for line in source.splitlines() if _contains_any(line, PAIN_WORDS))
+        return "\n".join(line for line in source.splitlines() if _contains_any(line, PAIN_WORDS))
 
     limitation_pain = pain_lines(limitations_text)
     history_pain = pain_lines(history_text)
     historical_pain_signal = bool(limitation_pain or history_pain)
     reported_pain = bool(details_text or historical_pain_signal)
-    active_pain = status == "current"
+    # Explicit profile limitations remain binding even after the athlete reports
+    # no current symptoms; only historical workout-log notes may be cleared.
+    active_pain = status == "current" or bool(limitation_pain)
     needs_clarification = status == "unknown" and historical_pain_signal
-    pain_context = details_text if active_pain else ""
+    pain_context = details_text if status == "current" and details_text else limitation_pain
+    if active_pain and not pain_context and status == "current":
+        pain_context = history_pain
 
     region = None
     blocked_patterns: List[str] = []
@@ -111,16 +115,16 @@ def analyze_training_safety(
 
     data_quality_warnings = []
     progression_decisions = []
-    for match in re.finditer(r"RIR\\s*[:=]\\s*([0-9]+(?:\\.[0-9]+)?)", str(training_history or ""), re.IGNORECASE):
+    for match in re.finditer(r"RIR\s*[:=]\s*([0-9]+(?:\.[0-9]+)?)", str(training_history or ""), re.IGNORECASE):
         rir_check = classify_rir(match.group(1))
         if not rir_check["usable"]:
             data_quality_warnings.append(rir_check["reason"])
     for line in str(training_history or "").splitlines():
         if not line.lstrip().startswith("- ") or "| ست:" not in line:
             continue
-        exercise_match = re.search(r":\\s*([^|]+)\\s*\\|\\s*ست:", line)
+        exercise_match = re.search(r":\s*([^|]+)\s*\|\s*ست:", line)
         fields = re.search(
-            r"\\|\\s*ست:\\s*([^|]+)\\|\\s*تکرار:\\s*([^|]+)\\|\\s*وزنه:\\s*([^ ]+)\\s*کیلوگرم\\s*\\|\\s*RIR:\\s*([^|]+)\\|\\s*یادداشت:\\s*(.*)",
+            r"\|\s*ست:\s*([^|]+)\|\s*تکرار:\s*([^|]+)\|\s*وزنه:\s*([^ ]+)\s*کیلوگرم\s*\|\s*RIR:\s*([^|]+)\|\s*یادداشت:\s*(.*)",
             line,
         )
         if not exercise_match or not fields:
