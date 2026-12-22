@@ -346,13 +346,15 @@ def ask(
                 "model": GROQ_MODEL,
                 "messages": messages,
                 "temperature": 0.25 if output_format == "workout_json" else 0.35,
-                "max_completion_tokens": output_tokens,
             }
-            # GPT-OSS reasoning tokens consume the completion budget too. Low
-            # reasoning keeps more of the bounded output budget available for
-            # the actual structured workout JSON.
-            if output_format == "workout_json" and GROQ_MODEL.startswith("openai/gpt-oss-"):
-                request_options["reasoning_effort"] = "low"
+            if output_format == "workout_json":
+                # groq==0.13.0 does not expose max_completion_tokens or
+                # reasoning_effort as typed create() kwargs. extra_body passes
+                # these provider fields through without a client-side TypeError.
+                provider_options = {"max_completion_tokens": output_tokens}
+                if GROQ_MODEL.startswith("openai/gpt-oss-"):
+                    provider_options["reasoning_effort"] = "low"
+                request_options["extra_body"] = provider_options
             if workout_response_format is not None:
                 request_options["response_format"] = workout_response_format
             try:
@@ -455,9 +457,9 @@ def ask(
                 "has_code_fence": "```" in sample,
             }
         logger.error(
-            "Groq API request failed: status=%s code=%s error_type=%s "
+            "Groq API request failed: status=%s code=%s error_type=%s error_message=%s "
             "provider_message=%s failed_generation_meta=%s retry_after=%s rate_limits=%s",
-            status_code, provider_code, type(error).__name__,
+            status_code, provider_code, type(error).__name__, str(error)[:240],
             str(provider_message)[:240] if provider_message else None,
             failed_meta, retry_after, rate_headers,
         )
