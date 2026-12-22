@@ -1026,7 +1026,7 @@ def delete_athlete_data(uid):
         for table in (
             "athletes", "progress", "access", "programs", "conversations",
             "conversation_sessions", "workout_logs", "nutrition_logs",
-            "body_measurements", "body_measurement_details", "athlete_body_photos", "daily_checkins", "coach_athletes",
+            "body_measurements", "body_measurement_details", "athlete_body_photos", "daily_checkins", "coach_athletes", "athlete_safety_status",
         ):
             if table == "athletes":
                 c.execute("DELETE FROM athletes WHERE telegram_id=?", (uid,))
