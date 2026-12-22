@@ -1,4 +1,5 @@
 import asyncio, tempfile
+from types import SimpleNamespace
 from pathlib import Path
 from aiogram import Bot,Dispatcher,F
 from aiogram.filters import Command,CommandStart
@@ -467,6 +468,20 @@ async def main():
                 )
                 await state.set_state(PainFollowupForm.confirm)
                 await send_pain_confirmation(bot, m.chat.id, pid)
+    async def resume_pre_workout_generation(user, chat, answer, state: FSMContext):
+        """Continue the exact workout request after the required safety clarification."""
+        data = await state.get_data()
+        question = str(data.get("pre_workout_question") or (
+            "برنامه تمرینی هفتگی شخصی‌سازی‌شده با جزئیات روزها، حرکت، ست، تکرار، استراحت، RIR و نکات فرم اجرا طراحی کن. محدودیت‌های پزشکی را در نظر بگیر."
+        ))
+        await state.clear()
+        proxy_message = SimpleNamespace(
+            from_user=user,
+            chat=chat,
+            answer=answer,
+        )
+        await generate(proxy_message, "workout", question, state)
+
     @dp.message(F.text=="🏋️ برنامه تمرین")
     async def workout(m, state: FSMContext):
         await generate(m,"workout","برنامه تمرینی هفتگی شخصی‌سازی‌شده با جزئیات روزها، حرکت، ست، تکرار، استراحت، RIR و نکات فرم اجرا طراحی کن. محدودیت‌های پزشکی را در نظر بگیر.",state)
@@ -484,16 +499,13 @@ async def main():
         await c.answer()
         await c.message.edit_reply_markup(reply_markup=None)
         if choice == "no":
-            # Keep all old workout notes and limitations. Only record that the
-            # athlete currently reports no pain; this is not a medical clearance.
+            # Historical pain is now explicitly resolved; resume the same request
+            # without asking the athlete to press the workout button again.
             save_pain_status(c.from_user.id, "resolved", "")
-            await state.clear()
-            return await c.message.answer(
-                "ثبت شد: در حال حاضر دردی گزارش نکردی. سوابق قبلی و محدودیت‌های پزشکی حذف نشده‌اند. "
-                "برای ساخت برنامه، دوباره «🏋️ برنامه تمرین» را بزن.",
-                reply_markup=kb(show_coach_entry=is_coach(c.from_user.id)),
+            return await resume_pre_workout_generation(
+                c.from_user, c.message.chat, c.message.answer, state
             )
-        await state.clear()
+        # Keep pre_workout_question in FSM data until the pain details are submitted.
         await state.set_state(PreWorkoutPainForm.details)
         await c.message.answer(
             "متوجه شدم. لطفاً محل درد، سمت بدن، شدت تقریبی از ۱ تا ۱۰، مدت شروع و حرکت یا فعالیت تشدیدکننده را بنویس. "
@@ -505,11 +517,8 @@ async def main():
         choice = normalize_pain_choice(m.text)
         if choice == "no":
             save_pain_status(m.from_user.id, "resolved", "")
-            await state.clear()
-            return await m.answer(
-                "ثبت شد: در حال حاضر دردی گزارش نکردی. سوابق قبلی و محدودیت‌های پزشکی حذف نشده‌اند. "
-                "برای ساخت برنامه، دوباره «🏋️ برنامه تمرین» را بزن.",
-                reply_markup=kb(show_coach_entry=is_coach(m.from_user.id)),
+            return await resume_pre_workout_generation(
+                m.from_user, m.chat, m.answer, state
             )
         if choice == "yes":
             await state.set_state(PreWorkoutPainForm.details)
@@ -544,13 +553,11 @@ async def main():
                 "مثلاً شانه، زانو، کمر، آرنج، مچ دست یا لگن."
             )
         save_pain_status(m.from_user.id, "current", combined)
-        await state.clear()
-        return await m.answer(
-            "اطلاعات درد فعلی ثبت شد. سابقه و محدودیت‌های قبلی حفظ شده‌اند و هنگام ساخت برنامه، "
-            "الگوهای مرتبط محدود و برنامه برای بازبینی مربی علامت‌گذاری می‌شود. "
-            "اگر درد شدید یا رو به تشدید است، تمرین نکن و ارزیابی پزشکی بگیر. "
-            "پس از بررسی وضعیت، دوباره درخواست برنامه بده.",
-            reply_markup=kb(show_coach_entry=is_coach(m.from_user.id)),
+        # Re-run the original request using the newly persisted active-pain
+        # details. The safety engine will block affected patterns and route the
+        # result for coach review; no safety rule is bypassed.
+        return await resume_pre_workout_generation(
+            m.from_user, m.chat, m.answer, state
         )
 
     @dp.callback_query(F.data.startswith("pain:"))
