@@ -186,6 +186,7 @@ def ask(
     coach_id: int,
     history: Optional[Iterable[Dict[str, Any]]] = None,
     output_format: Optional[str] = None,
+    workout_output_tokens: Optional[int] = None,
 ) -> str:
     """
     Generate an answer.
@@ -337,15 +338,25 @@ def ask(
             # Chat output tokens count toward Groq's TPM reservation too.
             # Keep ordinary coaching replies modest; workout JSON retains its larger
             # output allowance and existing structured-output behavior.
-            output_tokens = 4300 if output_format == "workout_json" else 1200
+            output_tokens = (
+                max(8192, int(workout_output_tokens or 8192))
+                if output_format == "workout_json" else 1200
+            )
+            request_options = {
+                "model": GROQ_MODEL,
+                "messages": messages,
+                "temperature": 0.25 if output_format == "workout_json" else 0.35,
+                "max_completion_tokens": output_tokens,
+            }
+            # GPT-OSS reasoning tokens consume the completion budget too. Low
+            # reasoning keeps more of the bounded output budget available for
+            # the actual structured workout JSON.
+            if output_format == "workout_json" and GROQ_MODEL.startswith("openai/gpt-oss-"):
+                request_options["reasoning_effort"] = "low"
+            if workout_response_format is not None:
+                request_options["response_format"] = workout_response_format
             try:
-                response = client.chat.completions.create(
-                    model=GROQ_MODEL,
-                    messages=messages,
-                    temperature=0.35,
-                    max_tokens=output_tokens,
-                    **({"response_format": workout_response_format} if workout_response_format is not None else {}),
-                )
+                response = client.chat.completions.create(**request_options)
             except Exception:
                 # Do not immediately issue a second large completion after a provider
                 # rejection. The outer handler records safe diagnostics and returns
@@ -363,8 +374,8 @@ def ask(
             if output_format == "workout_json":
                 usage = getattr(response, "usage", None)
                 logger.info(
-                    "Workout generation response: model=%s finish_reason=%s content_chars=%d prompt_tokens=%s completion_tokens=%s",
-                    GROQ_MODEL, finish_reason, len(part),
+                    "Workout generation response: model=%s max_completion_tokens=%s finish_reason=%s content_chars=%d prompt_tokens=%s completion_tokens=%s",
+                    GROQ_MODEL, output_tokens, finish_reason, len(part),
                     getattr(usage, "prompt_tokens", None),
                     getattr(usage, "completion_tokens", None),
                 )

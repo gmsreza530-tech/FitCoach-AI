@@ -382,7 +382,9 @@ async def main():
                 while True:
                     try:
                         raw_answer = await run_ai_for_user(
-                            uid, ask, p, retry_question, coach_id, serialize=True, output_format="workout_json"
+                            uid, ask, p, retry_question, coach_id, serialize=True,
+                            output_format="workout_json",
+                            workout_output_tokens=8192 if attempt == 0 else 12288,
                         )
                         break
                     except AIRateLimitError as exc:

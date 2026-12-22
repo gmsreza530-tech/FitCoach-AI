@@ -127,8 +127,22 @@ class WorkoutJsonGenerationTests(unittest.TestCase):
         self.assertEqual(groq_mock.return_value.chat.completions.create.call_count, 1)
         kwargs = groq_mock.return_value.chat.completions.create.call_args.kwargs
         self.assertNotIn("response_format", kwargs)
-        self.assertEqual(kwargs["max_tokens"], 4300)
+        self.assertEqual(kwargs["max_completion_tokens"], 8192)
+        self.assertEqual(kwargs["reasoning_effort"], "low")
+        self.assertNotIn("max_tokens", kwargs)
         self.assertNotIn("response_format", kwargs)
+
+    @patch("fitcoach.ai.search_knowledge", return_value=[])
+    @patch("fitcoach.ai.Groq")
+    def test_workout_output_budget_can_be_increased_for_compact_retry(self, groq_mock, _knowledge):
+        groq_mock.return_value.chat.completions.create.return_value = SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content='{"title":"complete"}'), finish_reason="stop")]
+        )
+        with patch.object(ai, "GROQ_API_KEY", "test-key"):
+            ai.ask({}, "برنامه تمرینی بساز", 123, output_format="workout_json", workout_output_tokens=12288)
+        kwargs = groq_mock.return_value.chat.completions.create.call_args.kwargs
+        self.assertEqual(kwargs["max_completion_tokens"], 12288)
+        self.assertEqual(kwargs["reasoning_effort"], "low")
 
     @patch("fitcoach.ai.search_knowledge", return_value=[])
     @patch("fitcoach.ai.Groq")
