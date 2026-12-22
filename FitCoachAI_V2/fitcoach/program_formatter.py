@@ -98,6 +98,27 @@ def _extract_json(payload: Any) -> Dict[str, Any]:
     try:
         data = json.loads(candidate)
     except json.JSONDecodeError as exc:
+        # LLMs occasionally emit near-JSON (for example, a missing comma or
+        # an unescaped quote). Repair syntax only, then keep the strict workout
+        # validator as the authority for required fields and safety rules.
+        try:
+            from json_repair import repair_json
+
+            repaired = repair_json(candidate, return_objects=True)
+        except Exception as repair_error:
+            logger.warning(
+                "Workout JSON repair failed: repair_error_type=%s",
+                type(repair_error).__name__,
+            )
+            repaired = None
+
+        if isinstance(repaired, dict):
+            logger.warning(
+                "Workout JSON syntax repaired: payload_chars=%d candidate_chars=%d original_line=%d original_column=%d",
+                len(payload), len(candidate), exc.lineno, exc.colno,
+            )
+            return repaired
+
         # Never log model output: it may contain private athlete information.
         logger.warning(
             "Workout JSON parse failed: reason=json_decode_error payload_chars=%d candidate_chars=%d line=%d column=%d position=%d decoder_message=%s had_prefix=%s had_suffix=%s",

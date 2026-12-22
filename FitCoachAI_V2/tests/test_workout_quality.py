@@ -126,6 +126,22 @@ class WorkoutQualityTests(unittest.TestCase):
         self.assertIn("پرس زیرسینه دمبل", result)
 
 
+    def test_repairs_common_missing_comma_in_model_json(self):
+        from fitcoach.program_formatter import _extract_json
+
+        malformed = '{"title":"Plan" "goal":"Hypertrophy","weekly_schedule":[]}'
+        repaired = _extract_json(malformed)
+        self.assertEqual(repaired["title"], "Plan")
+        self.assertEqual(repaired["goal"], "Hypertrophy")
+
+    def test_repaired_json_still_passes_through_strict_workout_validation(self):
+        malformed = (
+            '{"title":"Plan" "goal":"Hypertrophy",'
+            '"adaptation_notes":["No usable history"],"weekly_schedule":[]}'
+        )
+        with self.assertRaisesRegex(WorkoutFormatError, "تعداد روزهای برنامه"):
+            validate_workout_plan(malformed)
+
 
 if __name__ == "__main__":
     unittest.main()
