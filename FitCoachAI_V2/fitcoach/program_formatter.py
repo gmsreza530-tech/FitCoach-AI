@@ -172,8 +172,7 @@ def validate_workout_plan(payload: Any, profile: Dict[str, Any] | None = None) -
         focus = _clean(day.get("focus"), "تمرکز روز", required=False, max_length=140).lower()
         exercises = day.get("exercises")
         safety_context = profile.get("safety_context") or {}
-        # A recorded limitation alone must not disable the session-quality gate.
-        # Only an explicit safety escalation permits a reduced exercise count.
+        # Coach review never bypasses the minimum exercise-count quality gate.
         minimum_exercises = 4 if expected_days is not None and expected_days >= 3 else 3
         if not isinstance(exercises, list) or not minimum_exercises <= len(exercises) <= 10:
             raise WorkoutFormatError(
