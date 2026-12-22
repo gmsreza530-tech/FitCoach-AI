@@ -7,9 +7,9 @@ def normalize_pain_choice(value):
     text = str(value or "").strip().casefold()
     text = text.replace("ي", "ی").replace("ك", "ک")
     text = re.sub(r"[\s.!؟?،؛,:]+", "", text)
-    if text in {"خیر", "نه", "نخیر", "no"}:
+    if text in {"خیر", "نه", "نخیر", "no", "دردندارم", "بدوندرد"}:
         return "no"
-    if text in {"بله", "آره", "اره", "yes"}:
+    if text in {"بله", "آره", "اره", "yes", "درددارم", "هنوزدرددارم"}:
         return "yes"
     return None
 
