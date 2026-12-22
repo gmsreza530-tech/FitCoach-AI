@@ -123,7 +123,7 @@ class WorkoutQualityTests(unittest.TestCase):
         plan = make_plan()
         plan["weekly_schedule"][0]["exercises"][0]["name"] = "پرس دمبل زیر سینه"
         result = format_workout_plan(plan)
-        self.assertIn("پرس بالا سینه دمبل", result)
+        self.assertIn("پرس زیرسینه دمبل", result)
 
 
 
