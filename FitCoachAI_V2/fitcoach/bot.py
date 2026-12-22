@@ -33,7 +33,7 @@ class DeleteForm(StatesGroup): confirm=State()
 class BodyPhotoForm(StatesGroup): consent=State(); view=State(); photo=State()
 class ExtendedMeasurementForm(StatesGroup): hip=State(); shoulder=State(); forearm=State(); calf=State(); neck=State()
 class PainFollowupForm(StatesGroup): confirm=State(); details=State()
-class PreWorkoutPainForm(StatesGroup): details=State()
+class PreWorkoutPainForm(StatesGroup): confirm=State(); details=State()
 
 def split_telegram_text(text, limit=3900):
     """Split long plain-text replies without dropping content."""
@@ -498,6 +498,27 @@ async def main():
         await c.message.answer(
             "متوجه شدم. لطفاً محل درد، سمت بدن، شدت تقریبی از ۱ تا ۱۰، مدت شروع و حرکت یا فعالیت تشدیدکننده را بنویس. "
             "اگر درد شدید، ناگهانی یا همراه با بی‌حسی/تورم قابل‌توجه است، تمرین را متوقف کن و ارزیابی پزشکی بگیر."
+        )
+
+    @dp.message(PreWorkoutPainForm.confirm, F.text)
+    async def pre_workout_pain_text_choice(m: Message, state: FSMContext):
+        choice = normalize_pain_choice(m.text)
+        if choice == "no":
+            save_pain_status(m.from_user.id, "resolved", "")
+            await state.clear()
+            return await m.answer(
+                "ثبت شد: در حال حاضر دردی گزارش نکردی. سوابق قبلی و محدودیت‌های پزشکی حذف نشده‌اند. "
+                "برای ساخت برنامه، دوباره «🏋️ برنامه تمرین» را بزن.",
+                reply_markup=kb(show_coach_entry=is_coach(m.from_user.id)),
+            )
+        if choice == "yes":
+            await state.set_state(PreWorkoutPainForm.details)
+            return await m.answer(
+                "لطفاً محل درد، سمت بدن، شدت تقریبی از ۱ تا ۱۰، مدت شروع و حرکت یا فعالیت تشدیدکننده را بنویس."
+            )
+        return await m.answer(
+            "برای ادامه، «درد ندارم» یا «هنوز درد دارم» را انتخاب کن.",
+            reply_markup=pre_workout_pain_kb(),
         )
 
     @dp.message(PreWorkoutPainForm.details, F.text)
