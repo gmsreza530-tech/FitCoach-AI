@@ -2,11 +2,18 @@
 import unittest
 
 from fitcoach.coach_engine import analyze_training_safety
+from fitcoach.pain_followup import normalize_pain_choice
 from fitcoach.program_formatter import (
     WorkoutFormatError,
     _canonical_exercise_name,
     validate_workout_plan,
 )
+
+
+class PainChoiceTests(unittest.TestCase):
+    def test_natural_persian_pain_answers_are_normalized(self):
+        self.assertEqual(normalize_pain_choice("درد ندارم"), "no")
+        self.assertEqual(normalize_pain_choice("هنوز درد دارم"), "yes")
 
 
 class TrainingSafetyTests(unittest.TestCase):
