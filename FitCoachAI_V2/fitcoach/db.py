@@ -81,6 +81,13 @@ def init():
       created_at TEXT, updated_at TEXT
     );
 
+    CREATE TABLE IF NOT EXISTS athlete_safety_status(
+      athlete_id INTEGER PRIMARY KEY,
+      pain_status TEXT NOT NULL DEFAULT 'unknown',
+      pain_details TEXT NOT NULL DEFAULT '',
+      updated_at TEXT NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS accounts(
       telegram_id INTEGER PRIMARY KEY,
       username TEXT,
@@ -371,6 +378,39 @@ def profile(uid):
             "SELECT * FROM athletes WHERE telegram_id=?", (uid,)
         ).fetchone()
         return dict(row) if row else None
+
+
+def get_pain_status(uid):
+    """Return the separately stored current-pain declaration; old profiles default to unknown."""
+    with db() as c:
+        row = c.execute(
+            "SELECT pain_status, pain_details FROM athlete_safety_status WHERE athlete_id=?",
+            (int(uid),),
+        ).fetchone()
+    if not row:
+        return {"status": "unknown", "details": ""}
+    return {"status": row["pain_status"] or "unknown", "details": row["pain_details"] or ""}
+
+
+def save_pain_status(uid, status, details=""):
+    """Persist current pain status without deleting historical limitations or workout logs."""
+    status = str(status or "unknown").strip().lower()
+    if status not in {"unknown", "current", "resolved"}:
+        raise ValueError("Invalid pain status")
+    details = str(details or "").strip()[:900]
+    with db() as c:
+        c.execute(
+            """
+            INSERT INTO athlete_safety_status
+              (athlete_id, pain_status, pain_details, updated_at)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(athlete_id) DO UPDATE SET
+              pain_status=excluded.pain_status,
+              pain_details=excluded.pain_details,
+              updated_at=excluded.updated_at
+            """,
+            (int(uid), status, details, now()),
+        )
 
 
 # ---------------------------------------------------------------------------
