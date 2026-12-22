@@ -505,7 +505,7 @@ async def main():
             return await resume_pre_workout_generation(
                 c.from_user, c.message.chat, c.message.answer, state
             )
-        await state.clear()
+        # Keep pre_workout_question in FSM data until the pain details are submitted.
         await state.set_state(PreWorkoutPainForm.details)
         await c.message.answer(
             "متوجه شدم. لطفاً محل درد، سمت بدن، شدت تقریبی از ۱ تا ۱۰، مدت شروع و حرکت یا فعالیت تشدیدکننده را بنویس. "
