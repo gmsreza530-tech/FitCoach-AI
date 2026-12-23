@@ -236,7 +236,7 @@ def seed_exercise_catalog():
             connection.execute(
                 """INSERT INTO exercise_equipment(exercise_id,equipment_id,requirement)
                    VALUES(?,?,?) ON CONFLICT(exercise_id,equipment_id) DO NOTHING""",
-                (exercise_id,equipment_row["id"]),
+                (exercise_id,equipment_row["id"],"required"),
             )
             for language, cue in (("fa",fa_cue),("en",en_cue)):
                 connection.execute(
