@@ -197,7 +197,7 @@ class DatabaseBackendTests(unittest.TestCase):
         self.assertGreaterEqual(relation_count, len(EXERCISES))
         self.assertEqual(instruction_count, len(EXERCISES) * 2)
         self.assertEqual(bad_patterns, 0)
-        self.assertTrue(MOVEMENT_PATTERNS.issuperset(
+        self.assertTrue(set(MOVEMENT_PATTERNS).issuperset(
             {row[3] for row in EXERCISES}
         ))
 
