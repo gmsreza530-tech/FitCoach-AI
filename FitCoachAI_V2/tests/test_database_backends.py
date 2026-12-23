@@ -5,6 +5,8 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from fitcoach import db as database
+from fitcoach.exercise_seed import EXERCISES, seed_exercise_catalog
+from fitcoach.program_formatter import MOVEMENT_PATTERNS
 
 
 class DatabaseBackendTests(unittest.TestCase):
@@ -164,6 +166,40 @@ class DatabaseBackendTests(unittest.TestCase):
                     "INSERT INTO exercise_muscles(exercise_id,muscle_id,role) "
                     "VALUES(999999,999999,'primary')"
                 )
+
+    def test_seed_catalog_is_bilingual_curated_and_idempotent(self):
+        self.assertGreaterEqual(len(EXERCISES), 100)
+        self.assertLessEqual(len(EXERCISES), 150)
+        self.assertEqual(seed_exercise_catalog(), len(EXERCISES))
+        self.assertEqual(seed_exercise_catalog(), len(EXERCISES))
+
+        with database.db() as connection:
+            exercise_count = connection.execute(
+                "SELECT COUNT(*) AS total FROM exercises"
+            ).fetchone()["total"]
+            draft_count = connection.execute(
+                "SELECT COUNT(*) AS total FROM exercises WHERE status='draft'"
+            ).fetchone()["total"]
+            relation_count = connection.execute(
+                "SELECT COUNT(*) AS total FROM exercise_muscles"
+            ).fetchone()["total"]
+            instruction_count = connection.execute(
+                "SELECT COUNT(*) AS total FROM exercise_instructions"
+            ).fetchone()["total"]
+            bad_patterns = connection.execute(
+                "SELECT COUNT(*) AS total FROM exercises WHERE movement_pattern NOT IN "
+                "('horizontal_push','vertical_push','horizontal_pull','vertical_pull',"
+                "'squat','hinge','lunge','isolation','core','carry','power')"
+            ).fetchone()["total"]
+
+        self.assertEqual(exercise_count, len(EXERCISES))
+        self.assertEqual(draft_count, len(EXERCISES))
+        self.assertGreaterEqual(relation_count, len(EXERCISES))
+        self.assertEqual(instruction_count, len(EXERCISES) * 2)
+        self.assertEqual(bad_patterns, 0)
+        self.assertTrue(MOVEMENT_PATTERNS.issuperset(
+            {row[3] for row in EXERCISES}
+        ))
 
     def test_init_is_idempotent(self):
         database.init()
