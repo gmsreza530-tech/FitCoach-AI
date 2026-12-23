@@ -191,6 +191,103 @@ def init():
       notes TEXT, created_at TEXT NOT NULL
     );
 
+
+    -- Curated exercise library. Existing athlete/program data remains untouched.
+    CREATE TABLE IF NOT EXISTS exercises(
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      slug TEXT NOT NULL UNIQUE,
+      name_fa TEXT NOT NULL,
+      name_en TEXT NOT NULL,
+      description_fa TEXT NOT NULL DEFAULT '',
+      description_en TEXT NOT NULL DEFAULT '',
+      difficulty TEXT NOT NULL DEFAULT 'all' CHECK(difficulty IN ('beginner','intermediate','advanced','all')),
+      exercise_type TEXT NOT NULL DEFAULT 'strength',
+      movement_pattern TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'draft' CHECK(status IN ('draft','approved','archived')),
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS muscles(
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      slug TEXT NOT NULL UNIQUE,
+      name_fa TEXT NOT NULL,
+      name_en TEXT NOT NULL,
+      muscle_group TEXT NOT NULL DEFAULT 'other'
+    );
+
+    CREATE TABLE IF NOT EXISTS equipment(
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      slug TEXT NOT NULL UNIQUE,
+      name_fa TEXT NOT NULL,
+      name_en TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS exercise_muscles(
+      exercise_id INTEGER NOT NULL,
+      muscle_id INTEGER NOT NULL,
+      role TEXT NOT NULL DEFAULT 'primary' CHECK(role IN ('primary','secondary','stabilizer')),
+      PRIMARY KEY(exercise_id, muscle_id),
+      FOREIGN KEY(exercise_id) REFERENCES exercises(id) ON DELETE CASCADE,
+      FOREIGN KEY(muscle_id) REFERENCES muscles(id) ON DELETE RESTRICT
+    );
+
+    CREATE TABLE IF NOT EXISTS exercise_equipment(
+      exercise_id INTEGER NOT NULL,
+      equipment_id INTEGER NOT NULL,
+      requirement TEXT NOT NULL DEFAULT 'required' CHECK(requirement IN ('required','optional')),
+      PRIMARY KEY(exercise_id, equipment_id),
+      FOREIGN KEY(exercise_id) REFERENCES exercises(id) ON DELETE CASCADE,
+      FOREIGN KEY(equipment_id) REFERENCES equipment(id) ON DELETE RESTRICT
+    );
+
+    CREATE TABLE IF NOT EXISTS exercise_media(
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      exercise_id INTEGER NOT NULL,
+      media_type TEXT NOT NULL CHECK(media_type IN ('image','video')),
+      url TEXT NOT NULL,
+      thumbnail_url TEXT NOT NULL DEFAULT '',
+      storage_provider TEXT NOT NULL DEFAULT 'external',
+      view_angle TEXT NOT NULL DEFAULT '',
+      source_name TEXT NOT NULL DEFAULT '',
+      source_url TEXT NOT NULL DEFAULT '',
+      license TEXT NOT NULL DEFAULT '',
+      attribution TEXT NOT NULL DEFAULT '',
+      review_status TEXT NOT NULL DEFAULT 'pending' CHECK(review_status IN ('pending','approved','rejected')),
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      FOREIGN KEY(exercise_id) REFERENCES exercises(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS exercise_alternatives(
+      exercise_id INTEGER NOT NULL,
+      alternative_exercise_id INTEGER NOT NULL,
+      relation TEXT NOT NULL DEFAULT 'substitute',
+      PRIMARY KEY(exercise_id, alternative_exercise_id),
+      CHECK(exercise_id != alternative_exercise_id),
+      FOREIGN KEY(exercise_id) REFERENCES exercises(id) ON DELETE CASCADE,
+      FOREIGN KEY(alternative_exercise_id) REFERENCES exercises(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS exercise_instructions(
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      exercise_id INTEGER NOT NULL,
+      language TEXT NOT NULL CHECK(language IN ('fa','en')),
+      step_number INTEGER NOT NULL,
+      instruction TEXT NOT NULL,
+      UNIQUE(exercise_id, language, step_number),
+      FOREIGN KEY(exercise_id) REFERENCES exercises(id) ON DELETE CASCADE
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_exercises_status_pattern
+      ON exercises(status, movement_pattern);
+    CREATE INDEX IF NOT EXISTS idx_exercise_media_exercise_review
+      ON exercise_media(exercise_id, review_status, sort_order);
+    CREATE INDEX IF NOT EXISTS idx_exercise_muscles_muscle
+      ON exercise_muscles(muscle_id, exercise_id);
+    CREATE INDEX IF NOT EXISTS idx_exercise_equipment_equipment
+      ON exercise_equipment(equipment_id, exercise_id);
+
     CREATE INDEX IF NOT EXISTS idx_wallet_user_date
       ON wallet_transactions(telegram_id, created_at, id);
     CREATE INDEX IF NOT EXISTS idx_workout_athlete_date
@@ -215,7 +312,7 @@ def init():
         schema = schema.replace(
             "INTEGER PRIMARY KEY AUTOINCREMENT", "BIGSERIAL PRIMARY KEY"
         )
-        for column in ("telegram_id", "athlete_id", "coach_id", "created_by"):
+        for column in ("telegram_id", "athlete_id", "coach_id", "created_by", "exercise_id", "muscle_id", "equipment_id", "alternative_exercise_id"):
             schema = schema.replace(f"{column} INTEGER", f"{column} BIGINT")
         schema = schema.replace("INTEGER PRIMARY KEY", "BIGINT PRIMARY KEY")
 
