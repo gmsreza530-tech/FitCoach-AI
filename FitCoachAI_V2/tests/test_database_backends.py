@@ -85,6 +85,86 @@ class DatabaseBackendTests(unittest.TestCase):
         self.assertIsNotNone(program_id)
         self.assertEqual(database.get_program(program_id)["coach_id"], uid)
 
+    def test_exercise_library_schema_and_relations(self):
+        timestamp = database.now()
+        with database.db() as connection:
+            exercise_id = connection.execute(
+                """
+                INSERT INTO exercises
+                  (slug, name_fa, name_en, movement_pattern, status, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id
+                """,
+                ("barbell-squat", "اسکوات هالتر", "Barbell Squat", "squat",
+                 "approved", timestamp, timestamp),
+            ).fetchone()["id"]
+            muscle_id = connection.execute(
+                "INSERT INTO muscles(slug, name_fa, name_en, muscle_group) "
+                "VALUES(?,?,?,?) RETURNING id",
+                ("quadriceps", "چهارسر ران", "Quadriceps", "legs"),
+            ).fetchone()["id"]
+            equipment_id = connection.execute(
+                "INSERT INTO equipment(slug, name_fa, name_en) VALUES(?,?,?) RETURNING id",
+                ("barbell", "هالتر", "Barbell"),
+            ).fetchone()["id"]
+            connection.execute(
+                "INSERT INTO exercise_muscles(exercise_id,muscle_id,role) VALUES(?,?,?)",
+                (exercise_id, muscle_id, "primary"),
+            )
+            connection.execute(
+                "INSERT INTO exercise_equipment(exercise_id,equipment_id) VALUES(?,?)",
+                (exercise_id, equipment_id),
+            )
+            connection.execute(
+                """
+                INSERT INTO exercise_media
+                  (exercise_id,media_type,url,review_status,created_at)
+                VALUES(?,?,?,?,?)
+                """,
+                (exercise_id, "video", "https://example.test/squat.mp4",
+                 "approved", timestamp),
+            )
+            connection.execute(
+                "INSERT INTO exercise_instructions"
+                "(exercise_id,language,step_number,instruction) VALUES(?,?,?,?)",
+                (exercise_id, "fa", 1, "میله را روی بخش بالایی پشت قرار بده."),
+            )
+
+        with database.db() as connection:
+            self.assertEqual(
+                connection.execute(
+                    "SELECT COUNT(*) AS total FROM exercise_muscles WHERE exercise_id=?",
+                    (exercise_id,),
+                ).fetchone()["total"],
+                1,
+            )
+            self.assertEqual(
+                connection.execute(
+                    "SELECT COUNT(*) AS total FROM exercise_media "
+                    "WHERE exercise_id=? AND review_status='approved'",
+                    (exercise_id,),
+                ).fetchone()["total"],
+                1,
+            )
+
+    def test_exercise_library_init_preserves_existing_data(self):
+        uid = 9876543222
+        database.save_profile(uid, {
+            "name": "Existing Athlete", "age": 25, "sex": "—", "height": 180,
+            "weight": 80, "goal": "strength", "experience": "beginner",
+            "equipment": "gym", "days": 3, "recovery": "good",
+            "limitations": "none", "medication": "none", "notes": "",
+        })
+        database.init()
+        self.assertEqual(database.profile(uid)["name"], "Existing Athlete")
+
+    def test_exercise_library_rejects_invalid_relations(self):
+        with self.assertRaises(Exception):
+            with database.db() as connection:
+                connection.execute(
+                    "INSERT INTO exercise_muscles(exercise_id,muscle_id,role) "
+                    "VALUES(999999,999999,'primary')"
+                )
+
     def test_init_is_idempotent(self):
         database.init()
         database.init()
