@@ -294,7 +294,7 @@ def ask(
                 '{"title":"عنوان","goal":"هدف","warmup":"گرم‌کردن",'
                 '"weekly_schedule":[{"day":"روز اول","focus":"Push یا Pull یا Legs یا Full Body",'
                 '"exercises":[{"name":"نام حرکت","movement_pattern":"horizontal_push",'
-                '"muscle_groups":["chest"],"skill_level":"beginner",'
+                '"muscle_groups":["chest"],"primary_muscle":"chest","skill_level":"beginner",'
                 '"sets":3,"reps":"۸ تا ۱۲","rest":90,'
                 '"rir":2,"note":"نکته اجرا"}],"note":"نکته روز"}],'
                 '"cooldown":"سردکردن","general_notes":["نکته"],'
@@ -302,6 +302,7 @@ def ask(
                 "برای هر حرکت movement_pattern را فقط از این مقادیر انتخاب کن: "
                 "horizontal_push, vertical_push, horizontal_pull, vertical_pull, squat, hinge, lunge, isolation, core, carry, power. "
                 "muscle_groups را فقط از این فهرست انتخاب کن: chest, back, shoulders, triceps, biceps, quadriceps, hamstrings, glutes, calves, core. "
+                "برای هر حرکت primary_muscle را دقیقاً یک عضله اصلی از همان muscle_groups انتخاب کن؛ عضلات کمکی را در muscle_groups نگه دار اما primary_muscle را با عضلات ثانویه اشتباه نگیر. "
                 "skill_level برای هر حرکت یکی از beginner, intermediate, advanced باشد. "
                 "تعداد روزهای برنامه باید دقیقاً با قانون تعداد جلسات صریح بالا برابر باشد. "
                 "برای برنامه عادی با ۳ تا ۷ جلسه، هر جلسه ۴ تا ۷ حرکت هدفمند داشته باشد؛ برای ۱ تا ۲ جلسه، هر جلسه ۳ تا ۶ حرکت. "

@@ -181,6 +181,7 @@ def validate_workout_plan(payload: Any, profile: Dict[str, Any] | None = None) -
     beginner = _is_beginner(profile)
     warnings: List[str] = []
     weekly_sets: Dict[str, int] = {}
+    weekly_primary_sets: Dict[str, int] = {}
 
     for day_index, day in enumerate(days, start=1):
         if not isinstance(day, dict):
@@ -240,9 +241,20 @@ def validate_workout_plan(payload: Any, profile: Dict[str, Any] | None = None) -
                 )
 
             daily_working_sets += sets
-            for muscle in muscles:
-                key = str(muscle).lower()
-                weekly_sets[key] = weekly_sets.get(key, 0) + sets
+            normalized_muscles = {str(muscle).lower() for muscle in muscles}
+            for muscle in normalized_muscles:
+                weekly_sets[muscle] = weekly_sets.get(muscle, 0) + sets
+
+            # Secondary muscles contribute to coverage, but their full set count
+            # must not be treated as direct volume. Count only explicit primary roles.
+            primary_muscle = exercise.get("primary_muscle")
+            if primary_muscle not in (None, ""):
+                primary_key = str(primary_muscle).strip().lower()
+                if primary_key not in MUSCLE_GROUPS or primary_key not in normalized_muscles:
+                    raise WorkoutFormatError(
+                        f"عضله اصلی حرکت «{name}» باید یکی از عضلات معتبر همان حرکت باشد."
+                    )
+                weekly_primary_sets[primary_key] = weekly_primary_sets.get(primary_key, 0) + sets
 
         if daily_working_sets > 40:
             raise WorkoutFormatError(
@@ -292,9 +304,17 @@ def validate_workout_plan(payload: Any, profile: Dict[str, Any] | None = None) -
                 + ", ".join(missing_muscles)
             )
 
-    high_volume = [f"{muscle}: {sets} ست" for muscle, sets in weekly_sets.items() if sets > 20]
+    high_volume = [
+        f"{muscle}: {sets} ست مستقیم"
+        for muscle, sets in weekly_primary_sets.items()
+        if sets > 20
+    ]
     if high_volume:
-        warnings.append("حجم هفتگی بعضی عضلات از ۲۰ ست بیشتر است (" + "، ".join(high_volume) + ").")
+        warnings.append(
+            "حجم هفتگی مستقیمِ ثبت‌شده برای بعضی عضلات از ۲۰ ست بیشتر است ("
+            + "، ".join(high_volume)
+            + "). ست‌های عضلات کمکی در این محاسبه دوباره‌شماری نشده‌اند؛ بازبینی مربی لازم است."
+        )
 
     limitations = _clean(profile.get("limitations"), "محدودیت‌ها", required=False, max_length=350).lower()
     medication = _clean(profile.get("medication"), "دارو", required=False, max_length=200).lower()
