@@ -89,6 +89,7 @@ class WorkoutQualityTests(unittest.TestCase):
                     "name": "اسکوات",
                     "movement_pattern": "squat",
                     "muscle_groups": ["quadriceps", "glutes"],
+                    "primary_muscle": "quadriceps",
                     "skill_level": "beginner",
                     "sets": 2,
                     "reps": "۸ تا ۱۰",
