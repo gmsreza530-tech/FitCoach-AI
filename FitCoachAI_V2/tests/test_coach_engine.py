@@ -54,5 +54,43 @@ class CoachEngineTests(unittest.TestCase):
         self.assertEqual(result["decision"], "stop_and_review")
 
 
+    def test_double_progression_requires_two_successful_comparable_sessions(self):
+        from fitcoach.coach_engine import evaluate_double_progression
+        prescription = {"sets": 2, "reps": "۸ تا ۱۲"}
+        sessions = [
+            {"sets": [{"reps": 12, "weight": 40, "rir": 2}, {"reps": 12, "weight": 40, "rir": 2}], "notes": ""},
+            {"sets": [{"reps": 12, "weight": 40, "rir": 3}, {"reps": 12, "weight": 40, "rir": 2}], "notes": ""},
+        ]
+        result = evaluate_double_progression("پرس سینه", prescription, sessions)
+        self.assertEqual(result["decision"], "eligible_for_coach_review")
+        self.assertEqual(result["current_load"], 40)
+        self.assertIn("خودکار تغییر نمی‌کند", result["rationale"])
+
+    def test_double_progression_rejects_single_session_or_low_reps(self):
+        from fitcoach.coach_engine import evaluate_double_progression
+        prescription = {"sets": 2, "reps": "۸ تا ۱۲"}
+        one = [{"sets": [{"reps": 12, "weight": 40, "rir": 2}] * 2}]
+        self.assertEqual(evaluate_double_progression("پرس", prescription, one)["decision"], "observe")
+        two = one * 2
+        two[0] = {"sets": [{"reps": 11, "weight": 40, "rir": 2}] * 2}
+        self.assertEqual(evaluate_double_progression("پرس", prescription, two)["decision"], "observe")
+
+    def test_double_progression_holds_when_rir_missing_or_loads_differ(self):
+        from fitcoach.coach_engine import evaluate_double_progression
+        prescription = {"sets": 2, "reps": "۸ تا ۱۲"}
+        good = {"sets": [{"reps": 12, "weight": 40, "rir": 2}] * 2}
+        missing = {"sets": [{"reps": 12, "weight": 40, "rir": None}] * 2}
+        self.assertEqual(evaluate_double_progression("پرس", prescription, [good, missing])["decision"], "hold")
+        mixed = {"sets": [{"reps": 12, "weight": 40, "rir": 2}, {"reps": 12, "weight": 42, "rir": 2}]}
+        self.assertEqual(evaluate_double_progression("پرس", prescription, [good, mixed])["decision"], "hold")
+
+    def test_double_progression_stops_on_pain_and_rejects_amrap(self):
+        from fitcoach.coach_engine import evaluate_double_progression
+        good = {"sets": [{"reps": 12, "weight": 40, "rir": 2}] * 2}
+        pain = {"sets": [{"reps": 12, "weight": 40, "rir": 2}] * 2, "notes": "شانه درد داشت"}
+        self.assertEqual(evaluate_double_progression("پرس", {"sets": 2, "reps": "۸ تا ۱۲"}, [good, pain])["decision"], "stop_and_review")
+        self.assertEqual(evaluate_double_progression("پرس", {"sets": 2, "reps": "AMRAP"}, [good, good])["decision"], "hold")
+
+
 if __name__ == "__main__":
     unittest.main()
