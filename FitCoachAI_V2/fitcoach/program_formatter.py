@@ -147,6 +147,11 @@ def _is_beginner(profile: Dict[str, Any]) -> bool:
     return "beginner" in level or "مبتدی" in level or "تازه‌کار" in level
 
 
+def parse_workout_plan(payload: Any) -> Dict[str, Any]:
+    """Return the JSON object using the same tolerant extraction as validation."""
+    return _extract_json(payload)
+
+
 def validate_workout_plan(payload: Any, profile: Dict[str, Any] | None = None) -> List[str]:
     """Apply deterministic structural and basic programming checks.
 
