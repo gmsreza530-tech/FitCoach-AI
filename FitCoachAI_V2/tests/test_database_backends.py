@@ -197,7 +197,7 @@ class DatabaseBackendTests(unittest.TestCase):
         self.assertIsNone(database.get_workout_log_details(legacy_id, athlete_id=uid))
         context = database.build_athlete_training_context(uid)
         self.assertIn(f"برنامه #{program_id}", context)
-        self.assertIn("ست ۱: 12 تکرار، 40.0 کیلوگرم، RIR 2.0", context)
+        self.assertIn("ست 1: 12 تکرار، 40.0 کیلوگرم، RIR 2.0", context)
         self.assertIn("تجویز: 3 ست × ۸ تا ۱۲ تکرار", context)
 
     def test_exercise_library_schema_and_relations(self):
