@@ -183,7 +183,7 @@ def init():
       FOREIGN KEY(program_id) REFERENCES programs(id) ON DELETE RESTRICT
     );
 
-    -- Actual performance is stored per set; legacy workout_logs remain readable.
+    -- Actual performance is stored per set while legacy workout_logs remain readable.
     CREATE TABLE IF NOT EXISTS workout_log_sets(
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       workout_log_id INTEGER NOT NULL,
