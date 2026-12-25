@@ -171,6 +171,32 @@ def init():
       rir REAL, notes TEXT, created_at TEXT NOT NULL
     );
 
+    -- One-to-one link from a performed exercise to the exact approved prescription.
+    CREATE TABLE IF NOT EXISTS workout_log_prescriptions(
+      workout_log_id INTEGER PRIMARY KEY,
+      program_id INTEGER NOT NULL,
+      exercise_index INTEGER NOT NULL,
+      exercise_name TEXT NOT NULL,
+      prescription_snapshot TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      FOREIGN KEY(workout_log_id) REFERENCES workout_logs(id) ON DELETE CASCADE,
+      FOREIGN KEY(program_id) REFERENCES programs(id) ON DELETE RESTRICT
+    );
+
+    -- Actual performance is stored per set; legacy workout_logs remain readable.
+    CREATE TABLE IF NOT EXISTS workout_log_sets(
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      workout_log_id INTEGER NOT NULL,
+      set_number INTEGER NOT NULL,
+      reps INTEGER NOT NULL,
+      weight REAL NOT NULL,
+      rir REAL,
+      pain_report TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      UNIQUE(workout_log_id, set_number),
+      FOREIGN KEY(workout_log_id) REFERENCES workout_logs(id) ON DELETE CASCADE
+    );
+
     CREATE TABLE IF NOT EXISTS nutrition_logs(
       id INTEGER PRIMARY KEY AUTOINCREMENT, athlete_id INTEGER NOT NULL,
       meal TEXT NOT NULL, calories REAL DEFAULT 0, protein REAL DEFAULT 0,
@@ -302,6 +328,10 @@ def init():
       ON wallet_transactions(telegram_id, created_at, id);
     CREATE INDEX IF NOT EXISTS idx_workout_athlete_date
       ON workout_logs(athlete_id,created_at);
+    CREATE INDEX IF NOT EXISTS idx_workout_log_sets_log
+      ON workout_log_sets(workout_log_id,set_number);
+    CREATE INDEX IF NOT EXISTS idx_workout_log_prescriptions_program
+      ON workout_log_prescriptions(program_id,exercise_index);
     CREATE INDEX IF NOT EXISTS idx_nutrition_athlete_date
       ON nutrition_logs(athlete_id,created_at);
     CREATE INDEX IF NOT EXISTS idx_measure_athlete_date
@@ -322,7 +352,7 @@ def init():
         schema = schema.replace(
             "INTEGER PRIMARY KEY AUTOINCREMENT", "BIGSERIAL PRIMARY KEY"
         )
-        for column in ("telegram_id", "athlete_id", "coach_id", "created_by", "exercise_id", "muscle_id", "equipment_id", "alternative_exercise_id", "program_id"):
+        for column in ("telegram_id", "athlete_id", "coach_id", "created_by", "exercise_id", "muscle_id", "equipment_id", "alternative_exercise_id", "program_id", "workout_log_id"):
             schema = schema.replace(f"{column} INTEGER", f"{column} BIGINT")
         schema = schema.replace("INTEGER PRIMARY KEY", "BIGINT PRIMARY KEY")
 
@@ -966,6 +996,180 @@ def add_workout(uid, exercise, sets, reps, weight, rir, notes=""):
             "VALUES(?,?,?,?,?,?,?,?)",
             (uid, exercise, sets, reps, weight, rir, notes, now()),
         )
+
+
+def list_approved_workout_programs(uid, limit=10):
+    """Return only this athlete's approved workout programs with structured prescriptions."""
+    limit = max(1, min(int(limit), 20))
+    with db() as c:
+        rows = c.execute(
+            """
+            SELECT p.id,p.created_at,p.content,ps.payload
+            FROM programs p
+            JOIN program_structures ps ON ps.program_id=p.id
+            WHERE p.athlete_id=? AND p.kind='workout' AND p.status='approved'
+            ORDER BY p.id DESC LIMIT ?
+            """,
+            (int(uid), limit),
+        ).fetchall()
+    result = []
+    for row in rows:
+        try:
+            structure = json.loads(row["payload"])
+        except (TypeError, ValueError):
+            continue
+        if isinstance(structure, dict) and isinstance(structure.get("weekly_schedule"), list):
+            result.append({
+                "id": int(row["id"]),
+                "created_at": row["created_at"],
+                "content": row["content"],
+                "structure": structure,
+            })
+    return result
+
+
+def get_workout_program_exercises(uid, program_id):
+    """Flatten the exact approved prescription in its stable stored order."""
+    programs = list_approved_workout_programs(uid, limit=20)
+    program = next((item for item in programs if item["id"] == int(program_id)), None)
+    if not program:
+        return None
+    exercises = []
+    index = 0
+    for day in program["structure"].get("weekly_schedule", []):
+        if not isinstance(day, dict):
+            continue
+        for exercise in day.get("exercises", []):
+            if not isinstance(exercise, dict):
+                continue
+            exercises.append({
+                "exercise_index": index,
+                "day": str(day.get("day") or day.get("focus") or ""),
+                "exercise": exercise,
+            })
+            index += 1
+    return {"program": program, "exercises": exercises}
+
+
+def add_structured_workout_log(uid, program_id, exercise_index, sets, notes=""):
+    """Save a performed exercise and its per-set results against an approved plan."""
+    if not isinstance(sets, list) or not 1 <= len(sets) <= 30:
+        raise ValueError("one to thirty set records are required")
+    normalized = []
+    for position, item in enumerate(sets, start=1):
+        if not isinstance(item, dict):
+            raise ValueError("invalid set record")
+        reps = int(item.get("reps"))
+        weight = float(item.get("weight"))
+        rir_value = item.get("rir")
+        rir = None if rir_value is None else float(rir_value)
+        pain_report = str(item.get("pain_report") or "")[:250]
+        if not 1 <= reps <= 100 or not 0 <= weight <= 1000:
+            raise ValueError("set reps or weight is outside the accepted range")
+        if rir is not None and not 0 <= rir <= 5:
+            raise ValueError("set RIR must be between zero and five")
+        normalized.append({
+            "set_number": position, "reps": reps, "weight": weight,
+            "rir": rir, "pain_report": pain_report,
+        })
+
+    with db() as c:
+        row = c.execute(
+            """
+            SELECT ps.payload FROM programs p
+            JOIN program_structures ps ON ps.program_id=p.id
+            WHERE p.id=? AND p.athlete_id=? AND p.kind='workout' AND p.status='approved'
+            """,
+            (int(program_id), int(uid)),
+        ).fetchone()
+        if not row:
+            raise ValueError("approved structured workout program not found for athlete")
+        try:
+            structure = json.loads(row["payload"])
+        except (TypeError, ValueError) as exc:
+            raise ValueError("stored workout prescription is invalid") from exc
+        exercises = []
+        for day in structure.get("weekly_schedule", []):
+            if isinstance(day, dict):
+                exercises.extend(
+                    exercise for exercise in day.get("exercises", [])
+                    if isinstance(exercise, dict)
+                )
+        index = int(exercise_index)
+        if not 0 <= index < len(exercises):
+            raise ValueError("exercise index is not part of this prescription")
+        exercise = exercises[index]
+        exercise_name = str(exercise.get("name") or "").strip()
+        if not exercise_name:
+            raise ValueError("prescribed exercise has no stable name")
+        created_at = now()
+        reps_summary = ",".join(str(item["reps"]) for item in normalized)
+        cursor = c.execute(
+            """
+            INSERT INTO workout_logs
+              (athlete_id,exercise,sets,reps,weight,rir,notes,created_at)
+            VALUES(?,?,?,?,?,?,?,?) RETURNING id
+            """,
+            (int(uid), exercise_name, len(normalized), reps_summary, None, None,
+             str(notes or "")[:500], created_at),
+        )
+        log_id = int(cursor.fetchone()["id"])
+        c.execute(
+            """
+            INSERT INTO workout_log_prescriptions
+              (workout_log_id,program_id,exercise_index,exercise_name,prescription_snapshot,created_at)
+            VALUES(?,?,?,?,?,?)
+            """,
+            (log_id, int(program_id), index, exercise_name,
+             json.dumps(exercise, ensure_ascii=False, separators=(",", ":")), created_at),
+        )
+        for item in normalized:
+            c.execute(
+                """
+                INSERT INTO workout_log_sets
+                  (workout_log_id,set_number,reps,weight,rir,pain_report,created_at)
+                VALUES(?,?,?,?,?,?,?)
+                """,
+                (log_id, item["set_number"], item["reps"], item["weight"],
+                 item["rir"], item["pain_report"], created_at),
+            )
+    return log_id
+
+
+def get_workout_log_details(log_id, athlete_id=None):
+    """Return linked prescription and per-set results; None for legacy/unlinked logs."""
+    query = (
+        "SELECT wl.id,wl.athlete_id,wl.exercise,wl.created_at,lp.program_id,"
+        "lp.exercise_index,lp.prescription_snapshot "
+        "FROM workout_logs wl JOIN workout_log_prescriptions lp "
+        "ON lp.workout_log_id=wl.id WHERE wl.id=?"
+    )
+    params = [int(log_id)]
+    if athlete_id is not None:
+        query += " AND wl.athlete_id=?"
+        params.append(int(athlete_id))
+    with db() as c:
+        row = c.execute(query, tuple(params)).fetchone()
+        if not row:
+            return None
+        sets = c.execute(
+            "SELECT set_number,reps,weight,rir,pain_report FROM workout_log_sets "
+            "WHERE workout_log_id=? ORDER BY set_number",
+            (int(log_id),),
+        ).fetchall()
+    try:
+        prescription = json.loads(row["prescription_snapshot"])
+    except (TypeError, ValueError):
+        prescription = None
+    return {
+        "log_id": int(row["id"]),
+        "athlete_id": int(row["athlete_id"]),
+        "exercise": row["exercise"],
+        "program_id": int(row["program_id"]),
+        "exercise_index": int(row["exercise_index"]),
+        "prescription": prescription,
+        "sets": [dict(item) for item in sets],
+    }
 
 
 def add_nutrition(uid, meal, calories, protein, carbs, fat, notes=""):
