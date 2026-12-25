@@ -110,5 +110,24 @@ class CoachEngineTests(unittest.TestCase):
 
 
 
+    def test_progression_feedback_never_promises_automatic_load_increase(self):
+        from fitcoach.coach_engine import format_progression_feedback
+        result = format_progression_feedback({
+            "decision": "eligible_for_coach_review",
+            "rationale": "دو جلسه موفق ثبت شده است.",
+        })
+        self.assertIn("مجوز افزایش خودکار وزنه نیست", result)
+
+    def test_progression_feedback_distinguishes_pain_review(self):
+        from fitcoach.coach_engine import format_progression_feedback
+        result = format_progression_feedback({
+            "decision": "stop_and_review",
+            "rationale": "گزارش درد ثبت شده است.",
+        })
+        self.assertIn("توقف پیشرفت", result)
+        self.assertIn("درد", result)
+
+
+
 if __name__ == "__main__":
     unittest.main()
