@@ -87,6 +87,61 @@ class DatabaseBackendTests(unittest.TestCase):
         self.assertIsNotNone(program_id)
         self.assertEqual(database.get_program(program_id)["coach_id"], uid)
 
+    def test_structured_workout_prescription_round_trip_and_revision(self):
+        uid = 9876543213
+        structure = {
+            "title": "برنامه آزمایشی",
+            "weekly_schedule": [{
+                "day": "روز اول",
+                "exercises": [{
+                    "name": "اسکوات",
+                    "sets": 3,
+                    "reps": "۸ تا ۱۲",
+                    "rest": 120,
+                    "rir": 2,
+                    "primary_muscle": "quadriceps",
+                }],
+            }],
+        }
+        program_id, ok, message = database.create_program_with_quota(
+            uid, 0, "workout", "test request", "display text", "approved",
+            structured_content=structure,
+        )
+        self.assertTrue(ok, message)
+        self.assertEqual(database.get_program_structure(program_id), structure)
+
+        revised = {
+            "title": "برنامه اصلاح‌شده",
+            "weekly_schedule": [{
+                "day": "روز اول",
+                "exercises": [{
+                    "name": "جلوپا دستگاه",
+                    "sets": 2,
+                    "reps": "۱۰ تا ۱۵",
+                    "rest": 90,
+                    "rir": 3,
+                    "primary_muscle": "quadriceps",
+                }],
+            }],
+        }
+        self.assertTrue(database.update_program_content(
+            program_id, uid, "revised display text", "گزارش تست",
+            structured_content=revised,
+        ))
+        self.assertEqual(database.get_program_structure(program_id), revised)
+        self.assertEqual(database.get_program(program_id)["content"], "revised display text")
+
+    def test_legacy_program_update_invalidates_missing_structure(self):
+        uid = 9876543214
+        program_id = database.create_program(
+            uid, 0, "workout", "legacy", "legacy text", "approved"
+        )
+        self.assertIsNone(database.get_program_structure(program_id))
+        self.assertTrue(database.update_program_content(
+            program_id, uid, "revised legacy text", "pain report"
+        ))
+        self.assertIsNone(database.get_program_structure(program_id))
+
     def test_exercise_library_schema_and_relations(self):
         timestamp = database.now()
         with database.db() as connection:
