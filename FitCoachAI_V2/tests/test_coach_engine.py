@@ -92,5 +92,23 @@ class CoachEngineTests(unittest.TestCase):
         self.assertEqual(evaluate_double_progression("پرس", {"sets": 2, "reps": "AMRAP"}, [good, good])["decision"], "hold")
 
 
+    def test_double_progression_rejects_mismatched_prescription_snapshots(self):
+        from fitcoach.coach_engine import evaluate_double_progression
+        prescription = {"sets": 2, "reps": "۸ تا ۱۲"}
+        good = {
+            "prescription": {"sets": 2, "reps": "۸ تا ۱۲"},
+            "sets": [{"reps": 12, "weight": 40, "rir": 2}] * 2,
+        }
+        changed = {
+            "prescription": {"sets": 3, "reps": "۸ تا ۱۲"},
+            "sets": [{"reps": 12, "weight": 40, "rir": 2}] * 2,
+        }
+        self.assertEqual(
+            evaluate_double_progression("پرس", prescription, [good, changed])["decision"],
+            "hold",
+        )
+
+
+
 if __name__ == "__main__":
     unittest.main()
