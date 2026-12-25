@@ -142,5 +142,62 @@ class WorkoutFormatterTests(unittest.TestCase):
         with self.assertRaisesRegex(WorkoutFormatError, "ممنوع"):
             validate_workout_plan(VALID, profile)
 
+
+    def test_rejects_non_scalar_sets_rest_and_rir(self):
+        from copy import deepcopy
+        from fitcoach.program_formatter import validate_workout_plan
+        for field, value in (("sets", "3-4"), ("rest", "90-120"), ("rir", "1-2")):
+            with self.subTest(field=field):
+                payload = deepcopy(VALID)
+                payload["weekly_schedule"][0]["exercises"][0][field] = value
+                with self.assertRaises(WorkoutFormatError):
+                    validate_workout_plan(payload)
+
+    def test_rejects_missing_rir(self):
+        from copy import deepcopy
+        from fitcoach.program_formatter import validate_workout_plan
+        payload = deepcopy(VALID)
+        payload["weekly_schedule"][0]["exercises"][0].pop("rir")
+        with self.assertRaisesRegex(WorkoutFormatError, "RIR"):
+            validate_workout_plan(payload)
+
+    def test_rejects_invalid_rep_range(self):
+        from copy import deepcopy
+        from fitcoach.program_formatter import validate_workout_plan
+        payload = deepcopy(VALID)
+        payload["weekly_schedule"][0]["exercises"][0]["reps"] = "۱۲ تا ۸"
+        with self.assertRaisesRegex(WorkoutFormatError, "معکوس"):
+            validate_workout_plan(payload)
+
+    def test_accepts_timed_or_amrap_rep_prescriptions(self):
+        from copy import deepcopy
+        from fitcoach.program_formatter import validate_workout_plan
+        payload = deepcopy(VALID)
+        payload["weekly_schedule"][0]["exercises"][0]["reps"] = "AMRAP"
+        self.assertIsInstance(validate_workout_plan(payload), list)
+
+    def test_medical_review_can_use_reduced_session_without_filler(self):
+        from copy import deepcopy
+        from fitcoach.program_formatter import validate_workout_plan
+        payload = deepcopy(VALID)
+        payload["weekly_schedule"][0]["exercises"] = payload["weekly_schedule"][0]["exercises"][:1]
+        profile = {"days": 1, "safety_context": {"requires_coach_review": True}}
+        warnings = validate_workout_plan(payload, profile)
+        self.assertTrue(any("بازبینی" in warning for warning in warnings))
+
+    def test_rejects_excessive_daily_working_sets(self):
+        from copy import deepcopy
+        from fitcoach.program_formatter import validate_workout_plan
+        payload = deepcopy(VALID)
+        payload["weekly_schedule"][0]["exercises"] = []
+        for index in range(7):
+            payload["weekly_schedule"][0]["exercises"].append({
+                "name": f"حرکت {index + 1}", "movement_pattern": "isolation",
+                "muscle_groups": ["calves"], "skill_level": "beginner",
+                "sets": 6, "reps": "10", "rest": 60, "rir": 2, "note": ""
+            })
+        with self.assertRaisesRegex(WorkoutFormatError, "بیش‌ازحد بالاست"):
+            validate_workout_plan(payload, {"days": 1, "safety_context": {"requires_coach_review": True}})
+
 if __name__ == "__main__":
     unittest.main()
