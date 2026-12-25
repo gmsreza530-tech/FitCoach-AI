@@ -177,6 +177,125 @@ def classify_rir(value: Any) -> Dict[str, Any]:
     return {"usable": True, "value": numeric, "reason": "RIR در بازه قابل استفاده ثبت شده است."}
 
 
+
+def _rep_target_upper_bound(value: Any) -> Optional[int]:
+    """Parse a numeric rep target/range; AMRAP is intentionally non-progressible."""
+    normalized = str(value or "").translate(str.maketrans(
+        "۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789"
+    )).lower().replace("–", "-").replace("—", "-")
+    if any(token in normalized for token in ("amrap", "تا ناتوانی", "حداکثر تکرار")):
+        return None
+    numbers = [int(item) for item in re.findall(r"\d+", normalized)]
+    if not 1 <= len(numbers) <= 2 or any(number < 1 or number > 100 for number in numbers):
+        return None
+    if len(numbers) == 2 and numbers[0] > numbers[1]:
+        return None
+    return numbers[-1]
+
+
+def evaluate_double_progression(
+    exercise: Any,
+    prescription: Dict[str, Any],
+    sessions: List[Dict[str, Any]],
+) -> Dict[str, Any]:
+    """Evaluate only the two latest comparable sessions; never changes a plan automatically.
+
+    Sessions must be newest-first and contain the exact prescription snapshot and
+    per-set performance returned by get_exercise_progression_history().
+    """
+    name = str(exercise or "حرکت نامشخص")
+    if not isinstance(prescription, dict):
+        return {"exercise": name, "decision": "hold", "rationale": "تجویز ساختاریافته معتبر در دسترس نیست."}
+    target_sets = prescription.get("sets")
+    try:
+        target_sets = int(target_sets)
+    except (TypeError, ValueError):
+        target_sets = 0
+    rep_ceiling = _rep_target_upper_bound(prescription.get("reps"))
+    if not 1 <= target_sets <= 30 or rep_ceiling is None:
+        return {
+            "exercise": name, "decision": "hold",
+            "rationale": "تعداد ست یا سقف تکرار تجویز قابل تفسیر نیست؛ برای AMRAP یا تجویز مبهم افزایش بار محاسبه نمی‌شود.",
+        }
+    if len(sessions or []) < 2:
+        return {
+            "exercise": name, "decision": "observe",
+            "rationale": "برای تصمیم پیشرفت حداقل دو جلسه قابل مقایسه لازم است.",
+        }
+
+    latest = list(sessions[:2])
+    validated_loads = []
+    for session in latest:
+        if _contains_any(_text(session.get("notes")), PAIN_WORDS) and not _contains_any(_text(session.get("notes")), NO_PAIN):
+            return {
+                "exercise": name, "decision": "stop_and_review",
+                "rationale": "یادداشت درد یا ناراحتی در یکی از دو جلسه اخیر ثبت شده؛ پیشرفت متوقف و بررسی مربی لازم است.",
+            }
+        sets = session.get("sets") or []
+        if len(sets) != target_sets:
+            return {
+                "exercise": name, "decision": "hold",
+                "rationale": "تعداد ست‌های اجراشده با تجویز یکسان نیست؛ داده برای پیشرفت قابل مقایسه نیست.",
+            }
+        loads = []
+        for item in sets:
+            pain_text = _text(item.get("pain_report"))
+            if _contains_any(pain_text, PAIN_WORDS) and not _contains_any(pain_text, NO_PAIN):
+                return {
+                    "exercise": name, "decision": "stop_and_review",
+                    "rationale": "درد/ناراحتی در یکی از ست‌ها ثبت شده؛ هیچ افزایش باری پیشنهاد نمی‌شود.",
+                }
+            try:
+                reps = int(item.get("reps"))
+                load = float(item.get("weight"))
+            except (TypeError, ValueError):
+                return {"exercise": name, "decision": "hold", "rationale": "ثبت تکرار یا وزنه معتبر نیست."}
+            rir = classify_rir(item.get("rir"))
+            if not rir["usable"]:
+                return {
+                    "exercise": name, "decision": "hold",
+                    "rationale": "RIR حداقل یکی از ست‌ها ثبت نشده یا معتبر نیست؛ بار فعلی حفظ و داده کامل شود.",
+                }
+            if rir["value"] < 2:
+                return {
+                    "exercise": name, "decision": "observe",
+                    "rationale": "حداقل یک ست با RIR کمتر از ۲ تمام شده؛ شرط پیشرفت محافظه‌کارانه برقرار نیست.",
+                }
+            if reps < rep_ceiling:
+                return {
+                    "exercise": name, "decision": "observe",
+                    "rationale": f"همه ست‌ها هنوز به سقف تجویز ({rep_ceiling} تکرار) نرسیده‌اند.",
+                }
+            if reps > 100 or not 0 <= load <= 1000:
+                return {"exercise": name, "decision": "hold", "rationale": "تکرار یا وزنه خارج از محدوده معتبر است."}
+            loads.append(load)
+        if max(loads) - min(loads) > 0.001:
+            return {
+                "exercise": name, "decision": "hold",
+                "rationale": "وزنه ست‌ها در این جلسه یکسان نیست؛ مقایسه بار پایه به بازبینی نیاز دارد.",
+            }
+        validated_loads.append(loads[0])
+
+    if abs(validated_loads[0] - validated_loads[1]) > 0.001:
+        return {
+            "exercise": name, "decision": "hold",
+            "rationale": "بار دو جلسه اخیر یکسان نیست؛ برای جلوگیری از مقایسه نادرست، پیشرفت خودکار محاسبه نشد.",
+        }
+    return {
+        "exercise": name,
+        "decision": "eligible_for_coach_review",
+        "current_load": validated_loads[0],
+        "rep_ceiling": rep_ceiling,
+        "successful_sessions": 2,
+        "rationale": (
+            f"در دو جلسه متوالی، تمام {target_sets} ست به سقف {rep_ceiling} تکرار "
+            "با RIR حداقل ۲ و بدون گزارش درد رسیده‌اند. فقط مربی می‌تواند افزایش کوچک "
+            "به کمترین پله وزنه موجود را تأیید کند؛ برنامه به‌صورت خودکار تغییر نمی‌کند."
+        ),
+    }
+
+
+
 def progression_guidance(
     exercise: Any, weight: Any, reps: Any, rir: Any, notes: Any = ""
 ) -> Dict[str, Any]:
