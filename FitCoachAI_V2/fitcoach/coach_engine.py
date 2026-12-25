@@ -226,6 +226,11 @@ def evaluate_double_progression(
     latest = list(sessions[:2])
     validated_loads = []
     for session in latest:
+        if "prescription" in session and session.get("prescription") != prescription:
+            return {
+                "exercise": name, "decision": "hold",
+                "rationale": "نسخه ثبت‌شده در جلسات با تجویز مبنا یکسان نیست؛ این جلسات قابل مقایسه نیستند.",
+            }
         if _contains_any(_text(session.get("notes")), PAIN_WORDS) and not _contains_any(_text(session.get("notes")), NO_PAIN):
             return {
                 "exercise": name, "decision": "stop_and_review",
