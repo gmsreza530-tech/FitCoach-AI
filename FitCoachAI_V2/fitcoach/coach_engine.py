@@ -318,7 +318,7 @@ def format_progression_feedback(result: Dict[str, Any]) -> str:
     else:
         heading = "فعلاً تصمیم افزایش بار صادر نمی‌شود."
         boundary = "داده‌ها یا نسخه تمرین برای مقایسه مطمئن کافی نیستند؛ بار را بر اساس این خروجی افزایش نده."
-    return "📈 ارزیابی روند تمرین\\n" + heading + ("\\n" + rationale if rationale else "") + "\\n" + boundary
+    return "📈 ارزیابی روند تمرین\n" + heading + ("\n" + rationale if rationale else "") + "\n" + boundary
 
 
 def progression_guidance(
