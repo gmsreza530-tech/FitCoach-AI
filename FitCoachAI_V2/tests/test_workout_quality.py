@@ -1,6 +1,6 @@
 import unittest
 
-from fitcoach.program_formatter import WorkoutFormatError, format_workout_plan, validate_workout_plan
+from fitcoach.program_formatter import WorkoutFormatError, format_workout_plan, parse_workout_plan, validate_workout_plan
 
 
 def make_plan(push_pattern="horizontal_push", push_focus="Push"):
@@ -64,6 +64,10 @@ def make_plan(push_pattern="horizontal_push", push_focus="Push"):
 
 
 class WorkoutQualityTests(unittest.TestCase):
+    def test_parse_workout_plan_extracts_json_from_fenced_provider_output(self):
+        payload = chr(96) * 3 + 'json\n{"title":"Test","weekly_schedule":[]}\n' + chr(96) * 3
+        self.assertEqual(parse_workout_plan(payload)["title"], "Test")
+
     def test_valid_plan_formats(self):
         profile = {"name": "آزمایش", "experience": "مبتدی", "days": "۱", "limitations": "خیر", "medication": "خیر"}
         text = format_workout_plan(make_plan(), profile)
