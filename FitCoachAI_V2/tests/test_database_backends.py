@@ -142,6 +142,60 @@ class DatabaseBackendTests(unittest.TestCase):
         ))
         self.assertIsNone(database.get_program_structure(program_id))
 
+    def test_structured_set_logs_are_linked_to_exact_approved_prescription(self):
+        uid = 9876543291
+        other_uid = 9876543292
+        structure = {
+            "title": "برنامه ثبت ست",
+            "weekly_schedule": [{
+                "day": "روز اول",
+                "exercises": [
+                    {"name": "اسکوات", "sets": 3, "reps": "۸ تا ۱۲", "rir": 2},
+                    {"name": "پرس سینه", "sets": 3, "reps": "۸ تا ۱۰", "rir": 2},
+                ],
+            }],
+        }
+        program_id, ok, message = database.create_program_with_quota(
+            uid, 0, "workout", "test", "display", "approved",
+            structured_content=structure,
+        )
+        self.assertTrue(ok, message)
+        programs = database.list_approved_workout_programs(uid)
+        self.assertEqual(programs[0]["id"], program_id)
+        exercises = database.get_workout_program_exercises(uid, program_id)
+        self.assertEqual(exercises["exercises"][1]["exercise"]["name"], "پرس سینه")
+
+        with self.assertRaises(ValueError):
+            database.add_structured_workout_log(
+                other_uid, program_id, 0, [{"reps": 10, "weight": 40, "rir": 2}]
+            )
+        with self.assertRaises(ValueError):
+            database.add_structured_workout_log(
+                uid, program_id, 9, [{"reps": 10, "weight": 40, "rir": 2}]
+            )
+
+        log_id = database.add_structured_workout_log(
+            uid, program_id, 0,
+            [
+                {"reps": 12, "weight": 40, "rir": 2},
+                {"reps": 10, "weight": 40, "rir": 2},
+                {"reps": 9, "weight": 42.5, "rir": None, "pain_report": ""},
+            ],
+            notes="اجرای کنترل‌شده",
+        )
+        details = database.get_workout_log_details(log_id, athlete_id=uid)
+        self.assertEqual(details["program_id"], program_id)
+        self.assertEqual(details["exercise_index"], 0)
+        self.assertEqual(details["prescription"]["reps"], "۸ تا ۱۲")
+        self.assertEqual(
+            [(item["set_number"], item["reps"], item["weight"], item["rir"])
+             for item in details["sets"]],
+            [(1, 12, 40.0, 2.0), (2, 10, 40.0, 2.0), (3, 9, 42.5, None)],
+        )
+        self.assertIsNone(database.get_workout_log_details(log_id, athlete_id=other_uid))
+        legacy_id = database.add_workout(uid, "حرکت آزاد", 2, "۱۰،۸", 20, 2, "")
+        self.assertIsNone(database.get_workout_log_details(legacy_id, athlete_id=uid))
+
     def test_exercise_library_schema_and_relations(self):
         timestamp = database.now()
         with database.db() as connection:
