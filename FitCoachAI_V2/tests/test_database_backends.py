@@ -193,7 +193,8 @@ class DatabaseBackendTests(unittest.TestCase):
             [(1, 12, 40.0, 2.0), (2, 10, 40.0, 2.0), (3, 9, 42.5, None)],
         )
         self.assertIsNone(database.get_workout_log_details(log_id, athlete_id=other_uid))
-        legacy_id = database.add_workout(uid, "حرکت آزاد", 2, "۱۰،۸", 20, 2, "")
+        database.add_workout(uid, "حرکت آزاد", 2, "۱۰،۸", 20, 2, "")
+        legacy_id = database.recent_rows("workout_logs", uid, 1)[0]["id"]
         self.assertIsNone(database.get_workout_log_details(legacy_id, athlete_id=uid))
         context = database.build_athlete_training_context(uid)
         self.assertIn(f"برنامه #{program_id}", context)
