@@ -17,7 +17,7 @@ from fitcoach.ai_runtime import run_ai_for_user, AIRequestBusy, AIQueueFull
 from fitcoach.program_formatter import format_workout_plan, validate_workout_plan, parse_workout_plan, WorkoutFormatError, _profile_days
 from fitcoach.excel_import import import_excel
 from fitcoach.video_analysis import analyze_video
-from fitcoach.coach_engine import analyze_training_safety
+from fitcoach.coach_engine import analyze_training_safety, evaluate_double_progression, format_progression_feedback
 from fitcoach.pain_followup import normalize_pain_choice, parse_pain_callback_data
 
 class Form(StatesGroup):
@@ -984,10 +984,27 @@ async def main():
                 data.get("logged_sets", []), notes=note,
             )
             summary = (
-                f"حرکت: {data.get('exercise')}\n"
-                f"ست‌های ثبت‌شده: {len(data.get('logged_sets', []))}\n"
+                f"حرکت: {data.get('exercise')}\\n"
+                f"ست‌های ثبت‌شده: {len(data.get('logged_sets', []))}\\n"
                 "هر ست با تکرار، وزنه و RIR جداگانه ذخیره شد و به نسخه دقیق برنامه متصل است."
             )
+            try:
+                history = get_exercise_progression_history(
+                    m.from_user.id, data["program_id"], data["exercise_index"]
+                )
+                if history and history[0].get("prescription"):
+                    progression = evaluate_double_progression(
+                        data.get("exercise"),
+                        history[0]["prescription"],
+                        history,
+                    )
+                    summary += "\\n\\n" + format_progression_feedback(progression)
+            except Exception:
+                logger.exception("Progression evaluation failed after workout log %s", log_id)
+                summary += (
+                    "\\n\\nارزیابی روند این حرکت فعلاً در دسترس نیست؛ "
+                    "ثبت تمرین با موفقیت ذخیره شده و اطلاعات آن از بین نرفته است."
+                )
         else:
             add_workout(
                 m.from_user.id, data["exercise"], data["set_count"],
