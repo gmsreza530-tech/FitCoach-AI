@@ -17,6 +17,7 @@ VALID = {
                     "name": "اسکوات",
                     "movement_pattern": "squat",
                     "muscle_groups": ["quadriceps", "glutes"],
+                    "primary_muscle": "quadriceps",
                     "skill_level": "beginner",
                     "sets": "۳",
                     "reps": "۸ تا ۱۰",
@@ -28,6 +29,7 @@ VALID = {
                     "name": "پرس پا دستگاه",
                     "movement_pattern": "squat",
                     "muscle_groups": ["quadriceps", "glutes"],
+                    "primary_muscle": "quadriceps",
                     "skill_level": "beginner",
                     "sets": "۲",
                     "reps": "۱۰ تا ۱۲",
@@ -39,6 +41,7 @@ VALID = {
                     "name": "پشت پا دستگاه",
                     "movement_pattern": "isolation",
                     "muscle_groups": ["hamstrings"],
+                    "primary_muscle": "hamstrings",
                     "skill_level": "beginner",
                     "sets": "۲",
                     "reps": "۱۰ تا ۱۵",
@@ -232,7 +235,7 @@ class WorkoutFormatterTests(unittest.TestCase):
         for index in range(7):
             payload["weekly_schedule"][0]["exercises"].append({
                 "name": f"حرکت {index + 1}", "movement_pattern": "isolation",
-                "muscle_groups": ["calves"], "skill_level": "beginner",
+                "muscle_groups": ["calves"], "primary_muscle": "calves", "skill_level": "beginner",
                 "sets": 6, "reps": "10", "rest": 60, "rir": 2, "note": ""
             })
         with self.assertRaisesRegex(WorkoutFormatError, "بیش‌ازحد بالاست"):
