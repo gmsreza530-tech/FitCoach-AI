@@ -1172,6 +1172,63 @@ def get_workout_log_details(log_id, athlete_id=None):
     }
 
 
+
+def get_exercise_progression_history(uid, program_id, exercise_index, limit=6):
+    """Return recent set-level sessions for one exact approved prescription."""
+    limit = max(1, min(int(limit), 10))
+    with db() as c:
+        rows = c.execute(
+            """
+            SELECT recent.id,recent.created_at,recent.notes,recent.exercise_name,
+                   recent.prescription_snapshot,ws.set_number,ws.reps,ws.weight,
+                   ws.rir,ws.pain_report
+            FROM (
+                SELECT wl.id,wl.created_at,wl.notes,lp.exercise_name,
+                       lp.prescription_snapshot
+                FROM workout_logs wl
+                JOIN workout_log_prescriptions lp ON lp.workout_log_id=wl.id
+                JOIN programs p ON p.id=lp.program_id
+                WHERE wl.athlete_id=? AND lp.program_id=? AND lp.exercise_index=?
+                  AND p.athlete_id=? AND p.kind='workout' AND p.status='approved'
+                ORDER BY wl.created_at DESC,wl.id DESC
+                LIMIT ?
+            ) recent
+            JOIN workout_log_sets ws ON ws.workout_log_id=recent.id
+            ORDER BY recent.created_at DESC,recent.id DESC,ws.set_number ASC
+            """,
+            (int(uid), int(program_id), int(exercise_index), int(uid), limit),
+        ).fetchall()
+
+    sessions = []
+    by_id = {}
+    for row in rows:
+        log_id = int(row["id"])
+        if log_id not in by_id:
+            try:
+                prescription = json.loads(row["prescription_snapshot"])
+            except (TypeError, ValueError):
+                prescription = None
+            session = {
+                "log_id": log_id,
+                "created_at": row["created_at"],
+                "notes": row["notes"] or "",
+                "exercise": row["exercise_name"],
+                "prescription": prescription,
+                "sets": [],
+            }
+            by_id[log_id] = session
+            sessions.append(session)
+        by_id[log_id]["sets"].append({
+            "set_number": int(row["set_number"]),
+            "reps": int(row["reps"]),
+            "weight": float(row["weight"]),
+            "rir": None if row["rir"] is None else float(row["rir"]),
+            "pain_report": row["pain_report"] or "",
+        })
+    return sessions
+
+
+
 def add_nutrition(uid, meal, calories, protein, carbs, fat, notes=""):
     with db() as c:
         c.execute(
