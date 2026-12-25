@@ -26,7 +26,7 @@ class Form(StatesGroup):
     recovery=State(); limitations=State(); medication=State(); notes=State()
 class ProgressForm(StatesGroup): entry=State()
 class QuestionForm(StatesGroup): question=State()
-class WorkoutLogForm(StatesGroup): exercise=State(); sets=State(); reps=State(); weight=State(); rir=State(); notes=State()
+class WorkoutLogForm(StatesGroup): program=State(); exercise_choice=State(); exercise=State(); sets=State(); set_entry=State(); reps=State(); weight=State(); rir=State(); notes=State()
 class NutritionForm(StatesGroup): meal=State(); calories=State(); protein=State(); carbs=State(); fat=State(); notes=State()
 class MeasurementForm(StatesGroup): weight=State(); waist=State(); chest=State(); arm=State(); thigh=State()
 class CheckinForm(StatesGroup): sleep=State(); energy=State(); soreness=State(); adherence=State(); notes=State()
@@ -813,30 +813,189 @@ async def main():
     # Structured workout logging
     @dp.message(F.text=="🏃 ثبت تمرین")
     async def workout_log_start(m: Message, state: FSMContext):
-        if not profile(m.from_user.id): return await m.answer("ابتدا پروفایل را تکمیل کن.")
-        await state.clear(); await state.set_state(WorkoutLogForm.exercise); await m.answer("نام حرکت؟")
-    @dp.message(WorkoutLogForm.exercise)
-    async def wl1(m: Message, state: FSMContext): await state.update_data(exercise=(m.text or "")[:100]); await state.set_state(WorkoutLogForm.sets); await m.answer("چند ست؟")
-    @dp.message(WorkoutLogForm.sets)
+        if not profile(m.from_user.id):
+            return await m.answer("ابتدا پروفایل را تکمیل کن.")
+        await state.clear()
+        programs = list_approved_workout_programs(m.from_user.id)
+        if programs:
+            await state.update_data(
+                available_program_ids=[item["id"] for item in programs]
+            )
+            lines = [
+                "برای اتصال عملکرد به نسخه دقیق برنامه، یکی از برنامه‌های تأییدشده را انتخاب کن:",
+                "۰) ثبت آزاد (بدون اتصال به برنامه)",
+            ]
+            for index, item in enumerate(programs, start=1):
+                lines.append(
+                    f"{index}) برنامه #{item['id']} | {str(item.get('created_at') or '')[:10]}"
+                )
+            await state.set_state(WorkoutLogForm.program)
+            return await m.answer("\n".join(lines))
+        await state.set_state(WorkoutLogForm.exercise)
+        await m.answer("برنامه ساختاریافته تأییدشده‌ای پیدا نشد؛ ثبت آزاد انجام می‌شود. نام حرکت؟")
+
+    @dp.message(WorkoutLogForm.program, F.text)
+    async def wl_program(m: Message, state: FSMContext):
+        try:
+            choice = int((m.text or "").translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")).strip())
+        except ValueError:
+            return await m.answer("شماره برنامه را وارد کن؛ برای ثبت آزاد عدد ۰.")
+        data = await state.get_data()
+        if choice == 0:
+            await state.set_state(WorkoutLogForm.exercise)
+            return await m.answer("نام حرکت؟")
+        ids = data.get("available_program_ids", [])
+        if not 1 <= choice <= len(ids):
+            return await m.answer("شماره برنامه معتبر نیست؛ دوباره انتخاب کن.")
+        selected = get_workout_program_exercises(m.from_user.id, ids[choice - 1])
+        if not selected or not selected["exercises"]:
+            return await m.answer("برنامه یا فهرست حرکات آن در دسترس نیست؛ دوباره از ثبت تمرین شروع کن.")
+        exercises = selected["exercises"]
+        await state.update_data(
+            program_id=selected["program"]["id"],
+            program_exercises=exercises,
+        )
+        lines = ["حرکتی را که انجام دادی انتخاب کن:"]
+        for index, item in enumerate(exercises, start=1):
+            exercise = item["exercise"]
+            lines.append(
+                f"{index}) {item.get('day') or 'روز برنامه'} — {exercise.get('name') or 'حرکت بدون نام'}"
+            )
+        await state.set_state(WorkoutLogForm.exercise_choice)
+        await m.answer("\n".join(lines))
+
+    @dp.message(WorkoutLogForm.exercise_choice, F.text)
+    async def wl_exercise_choice(m: Message, state: FSMContext):
+        try:
+            choice = int((m.text or "").translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")).strip())
+        except ValueError:
+            return await m.answer("شماره حرکت را وارد کن.")
+        data = await state.get_data()
+        exercises = data.get("program_exercises", [])
+        if not 1 <= choice <= len(exercises):
+            return await m.answer("شماره حرکت معتبر نیست؛ دوباره انتخاب کن.")
+        selected = exercises[choice - 1]
+        exercise = selected["exercise"]
+        await state.update_data(
+            exercise_index=selected["exercise_index"],
+            exercise=exercise.get("name") or "حرکت نامشخص",
+            prescription=exercise,
+        )
+        target_sets = exercise.get("sets", "نامشخص")
+        target_reps = exercise.get("reps", "نامشخص")
+        await state.set_state(WorkoutLogForm.sets)
+        await m.answer(
+            f"حرکت: {exercise.get('name')}\n"
+            f"تجویز برنامه: {target_sets} ست × {target_reps} تکرار\n"
+            "چند ست واقعاً انجام دادی؟ عدد ۱ تا ۳۰."
+        )
+
+    @dp.message(WorkoutLogForm.exercise, F.text)
+    async def wl1(m: Message, state: FSMContext):
+        name = (m.text or "").strip()
+        if not name:
+            return await m.answer("نام حرکت را وارد کن.")
+        await state.update_data(exercise=name[:100])
+        await state.set_state(WorkoutLogForm.sets)
+        await m.answer("چند ست؟")
+
+    @dp.message(WorkoutLogForm.sets, F.text)
     async def wl2(m: Message, state: FSMContext):
-        try: v=int(m.text); assert 1<=v<=30
-        except: return await m.answer("عدد ست باید بین ۱ تا ۳۰ باشد.")
-        await state.update_data(sets=v); await state.set_state(WorkoutLogForm.reps); await m.answer("تکرار هر ست؟ مثلاً ۱۰،۱۰،۸")
-    @dp.message(WorkoutLogForm.reps)
-    async def wl3(m: Message, state: FSMContext): await state.update_data(reps=(m.text or "")[:80]); await state.set_state(WorkoutLogForm.weight); await m.answer("وزنه به کیلوگرم؟ برای وزن بدن ۰ بنویس.")
-    @dp.message(WorkoutLogForm.weight)
+        try:
+            digits = (m.text or "").translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789"))
+            count = int(digits.strip())
+            assert 1 <= count <= 30
+        except (ValueError, AssertionError):
+            return await m.answer("تعداد ست باید عددی بین ۱ تا ۳۰ باشد.")
+        data = await state.get_data()
+        await state.update_data(set_count=count)
+        if data.get("program_id"):
+            await state.update_data(set_index=0, logged_sets=[])
+            await state.set_state(WorkoutLogForm.set_entry)
+            return await m.answer(
+                "برای هر ست یک پیام با قالب «تکرار،وزنه،RIR» بفرست.\n"
+                "مثال: ۱۰،۴۰،۲\n"
+                "اگر RIR را نمی‌دانی، خط تیره بگذار: ۱۰،۴۰،-"
+            )
+        await state.set_state(WorkoutLogForm.reps)
+        await m.answer("تکرار هر ست؟ مثلاً ۱۰،۱۰،۸")
+
+    @dp.message(WorkoutLogForm.set_entry, F.text)
+    async def wl_set_entry(m: Message, state: FSMContext):
+        raw = (m.text or "").translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789"))
+        parts = [part.strip() for part in raw.replace("،", ",").split(",")]
+        if len(parts) != 3:
+            return await m.answer("قالب هر ست باید دقیقاً «تکرار،وزنه،RIR» باشد؛ مثال: ۱۰،۴۰،۲")
+        try:
+            reps_value = int(parts[0])
+            weight_value = float(parts[1])
+            rir_value = None if parts[2] in {"-", "نامشخص", "?"} else float(parts[2])
+            if not 1 <= reps_value <= 100 or not 0 <= weight_value <= 1000:
+                raise ValueError
+            if rir_value is not None and not 0 <= rir_value <= 5:
+                raise ValueError
+        except ValueError:
+            return await m.answer("تکرار باید ۱ تا ۱۰۰، وزنه ۰ تا ۱۰۰۰ کیلو و RIR عدد ۰ تا ۵ یا خط تیره باشد.")
+        data = await state.get_data()
+        logged_sets = list(data.get("logged_sets", []))
+        logged_sets.append({"reps": reps_value, "weight": weight_value, "rir": rir_value})
+        set_index = len(logged_sets)
+        await state.update_data(logged_sets=logged_sets, set_index=set_index)
+        if set_index < int(data.get("set_count", 0)):
+            return await m.answer(f"ست {set_index + 1}: تکرار،وزنه،RIR را وارد کن.")
+        await state.set_state(WorkoutLogForm.notes)
+        await m.answer("یادداشت اجرا یا درد/ناراحتی؟ اگر موردی نیست «خیر» بنویس.")
+
+    @dp.message(WorkoutLogForm.reps, F.text)
+    async def wl3(m: Message, state: FSMContext):
+        await state.update_data(reps=(m.text or "")[:80])
+        await state.set_state(WorkoutLogForm.weight)
+        await m.answer("وزنه به کیلوگرم؟ برای وزن بدن ۰ بنویس.")
+
+    @dp.message(WorkoutLogForm.weight, F.text)
     async def wl4(m: Message, state: FSMContext):
-        try: v=float(m.text.replace(",",".")); assert 0<=v<=1000
-        except: return await m.answer("وزنه معتبر وارد کن.")
-        await state.update_data(weight=v); await state.set_state(WorkoutLogForm.rir); await m.answer("RIR چند بود؟ عدد ۰ تا ۵ یا «نامشخص». اگر مطمئن نیستی، نامشخص را انتخاب کن.")
-    @dp.message(WorkoutLogForm.rir)
+        try:
+            value = float((m.text or "").replace(",", "."))
+            assert 0 <= value <= 1000
+        except (ValueError, AssertionError):
+            return await m.answer("وزنه معتبر وارد کن.")
+        await state.update_data(weight=value)
+        await state.set_state(WorkoutLogForm.rir)
+        await m.answer("RIR چند بود؟ عدد ۰ تا ۵ یا «نامشخص». اگر مطمئن نیستی، نامشخص را انتخاب کن.")
+
+    @dp.message(WorkoutLogForm.rir, F.text)
     async def wl5(m: Message, state: FSMContext):
-        try: v=None if "نامشخص" in m.text else float(m.text.replace(",",".")); assert v is None or 0<=v<=5
-        except: return await m.answer("RIR باید بین ۰ تا ۵ یا نامشخص باشد.")
-        await state.update_data(rir=v); await state.set_state(WorkoutLogForm.notes); await m.answer("یادداشت یا میزان درد/ناراحتی؟ اگر نداری بنویس خیر.")
-    @dp.message(WorkoutLogForm.notes)
+        try:
+            value = None if "نامشخص" in (m.text or "") else float((m.text or "").replace(",", "."))
+            assert value is None or 0 <= value <= 5
+        except (ValueError, AssertionError):
+            return await m.answer("RIR باید بین ۰ تا ۵ یا نامشخص باشد.")
+        await state.update_data(rir=value)
+        await state.set_state(WorkoutLogForm.notes)
+        await m.answer("یادداشت یا میزان درد/ناراحتی؟ اگر نداری بنویس خیر.")
+
+    @dp.message(WorkoutLogForm.notes, F.text)
     async def wl6(m: Message, state: FSMContext):
-        d=await state.get_data(); add_workout(m.from_user.id,d["exercise"],d["sets"],d["reps"],d["weight"],d["rir"],(m.text or "")[:300]); await state.clear(); await m.answer("✅ تمرین ثبت شد.")
+        data = await state.get_data()
+        note = (m.text or "")[:500]
+        if data.get("program_id"):
+            log_id = add_structured_workout_log(
+                m.from_user.id, data["program_id"], data["exercise_index"],
+                data.get("logged_sets", []), notes=note,
+            )
+            summary = (
+                f"حرکت: {data.get('exercise')}\n"
+                f"ست‌های ثبت‌شده: {len(data.get('logged_sets', []))}\n"
+                "هر ست با تکرار، وزنه و RIR جداگانه ذخیره شد و به نسخه دقیق برنامه متصل است."
+            )
+        else:
+            add_workout(
+                m.from_user.id, data["exercise"], data["set_count"],
+                data["reps"], data["weight"], data["rir"], note,
+            )
+            summary = "ثبت آزاد تمرین انجام شد؛ این رکورد به برنامه خاصی متصل نیست."
+        await state.clear()
+        await m.answer("✅ تمرین ثبت شد.\n" + summary)
 
     # Nutrition log
     @dp.message(F.text=="🍽 ثبت غذا")
