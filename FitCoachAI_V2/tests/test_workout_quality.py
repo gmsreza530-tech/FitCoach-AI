@@ -130,17 +130,28 @@ class WorkoutQualityTests(unittest.TestCase):
         plan = make_plan()
         exercises = plan["weekly_schedule"][0]["exercises"]
         for exercise in exercises:
-            exercise["sets"] = 6
-        exercises[0]["primary_muscle"] = "chest"
-        exercises[1]["primary_muscle"] = "shoulders"
-        exercises[2]["primary_muscle"] = "chest"
-        exercises[3]["primary_muscle"] = "triceps"
+            exercise["sets"] = 5
+            exercise["primary_muscle"] = "chest"
+            if "chest" not in exercise["muscle_groups"]:
+                exercise["muscle_groups"].append("chest")
+        exercises.append({
+            "name": "پرس سینه دستگاه",
+            "movement_pattern": "horizontal_push",
+            "muscle_groups": ["chest", "triceps"],
+            "primary_muscle": "chest",
+            "skill_level": "beginner",
+            "sets": 5,
+            "reps": "۸ تا ۱۲",
+            "rest": 90,
+            "rir": 2,
+            "note": "کنترل حرکت",
+        })
 
         warnings = validate_workout_plan(plan)
         volume_warnings = [item for item in warnings if "حجم هفتگی مستقیم" in item]
         self.assertTrue(volume_warnings)
-        self.assertIn("chest: 12 ست مستقیم", volume_warnings[0])
-        self.assertNotIn("triceps: 24", volume_warnings[0])
+        self.assertIn("chest: 25 ست مستقیم", volume_warnings[0])
+        self.assertNotIn("triceps: 25", volume_warnings[0])
 
     def test_primary_muscle_must_belong_to_exercise_muscles(self):
         plan = make_plan()
