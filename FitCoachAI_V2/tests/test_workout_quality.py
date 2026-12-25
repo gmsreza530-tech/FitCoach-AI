@@ -17,6 +17,7 @@ def make_plan(push_pattern="horizontal_push", push_focus="Push"):
                         "name": "پرس سینه",
                         "movement_pattern": push_pattern,
                         "muscle_groups": ["chest", "triceps"],
+                        "primary_muscle": "chest",
                         "skill_level": "beginner",
                         "sets": 3,
                         "reps": "۸ تا ۱۲",
@@ -28,6 +29,7 @@ def make_plan(push_pattern="horizontal_push", push_focus="Push"):
                         "name": "پرس سرشانه دمبل",
                         "movement_pattern": "vertical_push",
                         "muscle_groups": ["shoulders", "triceps"],
+                        "primary_muscle": "shoulders",
                         "skill_level": "beginner",
                         "sets": 2,
                         "reps": "۸ تا ۱۲",
@@ -39,6 +41,7 @@ def make_plan(push_pattern="horizontal_push", push_focus="Push"):
                         "name": "فلای سینه دستگاه",
                         "movement_pattern": "isolation",
                         "muscle_groups": ["chest"],
+                        "primary_muscle": "chest",
                         "skill_level": "beginner",
                         "sets": 2,
                         "reps": "۱۰ تا ۱۵",
@@ -50,6 +53,7 @@ def make_plan(push_pattern="horizontal_push", push_focus="Push"):
                         "name": "پشت بازو سیم‌کش",
                         "movement_pattern": "isolation",
                         "muscle_groups": ["triceps"],
+                        "primary_muscle": "triceps",
                         "skill_level": "beginner",
                         "sets": 2,
                         "reps": "۱۰ تا ۱۵",
@@ -84,7 +88,7 @@ class WorkoutQualityTests(unittest.TestCase):
     def test_beginner_rejects_weighted_pullup(self):
         plan = make_plan()
         ex = plan["weekly_schedule"][0]["exercises"][0]
-        ex.update({"name": "بارفیکس با وزنه", "movement_pattern": "vertical_pull", "muscle_groups": ["back"], "skill_level": "advanced"})
+        ex.update({"name": "بارفیکس با وزنه", "movement_pattern": "vertical_pull", "muscle_groups": ["back"], "primary_muscle": "back", "skill_level": "advanced"})
         with self.assertRaises(WorkoutFormatError):
             validate_workout_plan(plan, {"experience": "مبتدی"})
 
@@ -100,6 +104,8 @@ class WorkoutQualityTests(unittest.TestCase):
         plan = make_plan()
         profile = {"days": "۴", "experience": "متوسط"}
         plan["weekly_schedule"] = [dict(plan["weekly_schedule"][0]) for _ in range(4)]
+        for index, day in enumerate(plan["weekly_schedule"], start=1):
+            day["day"] = f"روز {index}"
         with self.assertRaisesRegex(WorkoutFormatError, "پوشش هفتگی عضلات اصلی ناقص"):
             validate_workout_plan(plan, profile)
 

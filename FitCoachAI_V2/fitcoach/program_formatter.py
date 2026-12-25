@@ -78,14 +78,24 @@ def _validate_reps(value: Any, exercise_name: str) -> str:
     """Accept a numeric rep target/range or an explicit AMRAP prescription."""
     reps = _clean(value, "تکرار", max_length=40)
     normalized = _digits(reps).lower().replace("–", "-").replace("—", "-")
-    if any(token in normalized for token in ("amrap", "تا ناتوانی", "حداکثر تکرار")):
+    # Accept only an explicit numeric target/range or a standalone AMRAP term.
+    # Substring matching previously let malformed prescriptions pass.
+    if normalized in {"amrap", "تا ناتوانی", "حداکثر تکرار"}:
         return reps
-    numbers = [int(item) for item in re.findall(r"\d+", normalized)]
-    if not numbers or len(numbers) > 2:
-        raise WorkoutFormatError(f"تجویز تکرار برای حرکت «{exercise_name}» باید عدد یا بازه مشخص باشد.")
-    if any(number < 1 or number > 100 for number in numbers):
+    match = re.fullmatch(
+        r"\s*(\d{1,3})(?:\s*(?:-|تا)\s*(\d{1,3}))?\s*(?:تکرار|reps?)?\s*",
+        normalized,
+        flags=re.IGNORECASE,
+    )
+    if not match:
+        raise WorkoutFormatError(
+            f"تجویز تکرار برای حرکت «{exercise_name}» باید یک عدد، بازه مشخص یا AMRAP مستقل باشد."
+        )
+    low = int(match.group(1))
+    high = int(match.group(2)) if match.group(2) else low
+    if not 1 <= low <= 100 or not 1 <= high <= 100:
         raise WorkoutFormatError(f"تکرار حرکت «{exercise_name}» باید بین ۱ تا ۱۰۰ باشد.")
-    if len(numbers) == 2 and numbers[0] > numbers[1]:
+    if low > high:
         raise WorkoutFormatError(f"بازه تکرار حرکت «{exercise_name}» معکوس است.")
     return reps
 
@@ -188,10 +198,15 @@ def validate_workout_plan(payload: Any, profile: Dict[str, Any] | None = None) -
     weekly_sets: Dict[str, int] = {}
     weekly_primary_sets: Dict[str, int] = {}
 
+    seen_days = set()
     for day_index, day in enumerate(days, start=1):
         if not isinstance(day, dict):
             raise WorkoutFormatError(f"اطلاعات روز {day_index} معتبر نیست.")
         day_name = _clean(day.get("day") or f"روز {day_index}", "نام روز", max_length=80)
+        normalized_day_name = re.sub(r"\s+", " ", _digits(day_name).casefold()).strip()
+        if normalized_day_name in seen_days:
+            raise WorkoutFormatError(f"نام روز «{day_name}» در برنامه تکراری است؛ هر جلسه باید شناسه روز متمایز داشته باشد.")
+        seen_days.add(normalized_day_name)
         focus = _clean(day.get("focus"), "تمرکز روز", required=False, max_length=140).lower()
         exercises = day.get("exercises")
         safety_context = profile.get("safety_context") or {}
@@ -253,13 +268,16 @@ def validate_workout_plan(payload: Any, profile: Dict[str, Any] | None = None) -
             # Secondary muscles contribute to coverage, but their full set count
             # must not be treated as direct volume. Count only explicit primary roles.
             primary_muscle = exercise.get("primary_muscle")
-            if primary_muscle not in (None, ""):
-                primary_key = str(primary_muscle).strip().lower()
-                if primary_key not in MUSCLE_GROUPS or primary_key not in normalized_muscles:
-                    raise WorkoutFormatError(
-                        f"عضله اصلی حرکت «{name}» باید یکی از عضلات معتبر همان حرکت باشد."
-                    )
-                weekly_primary_sets[primary_key] = weekly_primary_sets.get(primary_key, 0) + sets
+            if primary_muscle in (None, ""):
+                raise WorkoutFormatError(
+                    f"عضله اصلی حرکت «{name}» مشخص نشده است؛ برای محاسبه حجم مستقیم باید دقیقاً یک primary_muscle ثبت شود."
+                )
+            primary_key = str(primary_muscle).strip().lower()
+            if primary_key not in MUSCLE_GROUPS or primary_key not in normalized_muscles:
+                raise WorkoutFormatError(
+                    f"عضله اصلی حرکت «{name}» باید یکی از عضلات معتبر همان حرکت باشد."
+                )
+            weekly_primary_sets[primary_key] = weekly_primary_sets.get(primary_key, 0) + sets
 
         if daily_working_sets > 40:
             raise WorkoutFormatError(

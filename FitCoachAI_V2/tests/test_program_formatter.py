@@ -17,6 +17,7 @@ VALID = {
                     "name": "اسکوات",
                     "movement_pattern": "squat",
                     "muscle_groups": ["quadriceps", "glutes"],
+                    "primary_muscle": "quadriceps",
                     "skill_level": "beginner",
                     "sets": "۳",
                     "reps": "۸ تا ۱۰",
@@ -28,6 +29,7 @@ VALID = {
                     "name": "پرس پا دستگاه",
                     "movement_pattern": "squat",
                     "muscle_groups": ["quadriceps", "glutes"],
+                    "primary_muscle": "quadriceps",
                     "skill_level": "beginner",
                     "sets": "۲",
                     "reps": "۱۰ تا ۱۲",
@@ -39,6 +41,7 @@ VALID = {
                     "name": "پشت پا دستگاه",
                     "movement_pattern": "isolation",
                     "muscle_groups": ["hamstrings"],
+                    "primary_muscle": "hamstrings",
                     "skill_level": "beginner",
                     "sets": "۲",
                     "reps": "۱۰ تا ۱۵",
@@ -64,6 +67,45 @@ class WorkoutFormatterTests(unittest.TestCase):
         self.assertIn("ست: ۳  |  تکرار: ۸ تا ۱۰", result)
         self.assertIn("استراحت: ۱۲۰ ثانیه  |  RIR: ۲", result)
         self.assertIn("آزمون", result)
+
+    def test_reps_parser_rejects_malformed_text_and_accepts_explicit_forms(self):
+        from copy import deepcopy
+        from fitcoach.program_formatter import validate_workout_plan
+        for invalid in ("AMRAP بعد از ۱۲ تکرار", "۸foo۱۲", "۸/۱۲", "۱۲ تا ۸"):
+            with self.subTest(reps=invalid):
+                payload = deepcopy(VALID)
+                payload["weekly_schedule"][0]["exercises"][0]["reps"] = invalid
+                with self.assertRaises(WorkoutFormatError):
+                    validate_workout_plan(payload)
+        for valid in ("۸", "۸ تا ۱۲", "8-12 reps", "AMRAP", "تا ناتوانی"):
+            with self.subTest(reps=valid):
+                payload = deepcopy(VALID)
+                payload["weekly_schedule"][0]["exercises"][0]["reps"] = valid
+                self.assertIsInstance(validate_workout_plan(payload), list)
+
+    def test_requires_primary_muscle_for_direct_volume_accounting(self):
+        from copy import deepcopy
+        from fitcoach.program_formatter import validate_workout_plan
+        payload = deepcopy(VALID)
+        payload["weekly_schedule"][0]["exercises"][0].pop("primary_muscle", None)
+        with self.assertRaisesRegex(WorkoutFormatError, "عضله اصلی"):
+            validate_workout_plan(payload)
+
+    def test_rejects_primary_muscle_outside_exercise_muscles(self):
+        from copy import deepcopy
+        from fitcoach.program_formatter import validate_workout_plan
+        payload = deepcopy(VALID)
+        payload["weekly_schedule"][0]["exercises"][0]["primary_muscle"] = "back"
+        with self.assertRaisesRegex(WorkoutFormatError, "عضله اصلی"):
+            validate_workout_plan(payload)
+
+    def test_rejects_duplicate_day_names(self):
+        from copy import deepcopy
+        from fitcoach.program_formatter import validate_workout_plan
+        payload = deepcopy(VALID)
+        payload["weekly_schedule"] = [deepcopy(VALID["weekly_schedule"][0]), deepcopy(VALID["weekly_schedule"][0])]
+        with self.assertRaisesRegex(WorkoutFormatError, "تکراری"):
+            validate_workout_plan(payload, {"days": 2})
 
     def test_rejects_missing_exercise_fields(self):
         broken = dict(VALID)
@@ -193,7 +235,7 @@ class WorkoutFormatterTests(unittest.TestCase):
         for index in range(7):
             payload["weekly_schedule"][0]["exercises"].append({
                 "name": f"حرکت {index + 1}", "movement_pattern": "isolation",
-                "muscle_groups": ["calves"], "skill_level": "beginner",
+                "muscle_groups": ["calves"], "primary_muscle": "calves", "skill_level": "beginner",
                 "sets": 6, "reps": "10", "rest": 60, "rir": 2, "note": ""
             })
         with self.assertRaisesRegex(WorkoutFormatError, "بیش‌ازحد بالاست"):
