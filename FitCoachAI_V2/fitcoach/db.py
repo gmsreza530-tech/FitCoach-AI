@@ -1240,18 +1240,43 @@ def build_athlete_training_context(uid):
     if workouts:
         lines.append("\nتمرین‌های ثبت‌شده اخیر (جدیدترین ابتدا):")
         for row in workouts[:12]:
-            lines.append(
-                "- {date}: {exercise} | ست: {sets} | تکرار: {reps} | "
-                "وزنه: {weight} کیلوگرم | RIR: {rir} | یادداشت: {notes}".format(
-                    date=row.get("created_at") or "زمان نامشخص",
-                    exercise=row.get("exercise") or "حرکت نامشخص",
-                    sets=row.get("sets") if row.get("sets") is not None else "نامشخص",
-                    reps=row.get("reps") or "نامشخص",
-                    weight=row.get("weight") if row.get("weight") is not None else "نامشخص",
-                    rir=row.get("rir") if row.get("rir") is not None else "نامشخص",
-                    notes=(row.get("notes") or "ندارد")[:180],
+            details = get_workout_log_details(row["id"], athlete_id=uid)
+            if details:
+                prescription = details.get("prescription") or {}
+                lines.append(
+                    "- {date}: {exercise} | برنامه #{program_id} | تجویز: {target_sets} ست × {target_reps} تکرار".format(
+                        date=row.get("created_at") or "زمان نامشخص",
+                        exercise=row.get("exercise") or "حرکت نامشخص",
+                        program_id=details["program_id"],
+                        target_sets=prescription.get("sets", "نامشخص"),
+                        target_reps=prescription.get("reps", "نامشخص"),
+                    )
                 )
-            )
+                for item in details["sets"]:
+                    lines.append(
+                        "  ست {number}: {reps} تکرار، {weight} کیلوگرم، RIR {rir}، درد/ناراحتی: {pain}".format(
+                            number=item["set_number"],
+                            reps=item["reps"],
+                            weight=item["weight"],
+                            rir=item["rir"] if item["rir"] is not None else "نامشخص",
+                            pain=item.get("pain_report") or "ثبت نشده",
+                        )
+                    )
+                if row.get("notes"):
+                    lines.append("  یادداشت جلسه: " + str(row["notes"])[:180])
+            else:
+                lines.append(
+                    "- {date}: {exercise} | ست: {sets} | تکرار: {reps} | "
+                    "وزنه: {weight} کیلوگرم | RIR: {rir} | یادداشت: {notes}".format(
+                        date=row.get("created_at") or "زمان نامشخص",
+                        exercise=row.get("exercise") or "حرکت نامشخص",
+                        sets=row.get("sets") if row.get("sets") is not None else "نامشخص",
+                        reps=row.get("reps") or "نامشخص",
+                        weight=row.get("weight") if row.get("weight") is not None else "نامشخص",
+                        rir=row.get("rir") if row.get("rir") is not None else "نامشخص",
+                        notes=(row.get("notes") or "ندارد")[:180],
+                    )
+                )
     else:
         lines.append("\nتمرین ثبت‌شده‌ای در دسترس نیست؛ درباره عملکرد گذشته نتیجه‌گیری نکن.")
 
