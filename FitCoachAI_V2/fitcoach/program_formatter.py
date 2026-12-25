@@ -63,14 +63,31 @@ def _digits(value: Any) -> str:
 
 
 def _number(value: Any, field: str, low: int, high: int) -> int:
-    match = re.search(r"\d+", _digits(value))
+    """Parse one integer only; reject ranges or extra numbers in scalar fields."""
+    normalized = _digits(value).strip()
+    match = re.fullmatch(r"(\d+)(?:\s*(?:ثانیه|second|seconds|sec))?", normalized, re.IGNORECASE)
     if not match:
-        raise WorkoutFormatError(f"مقدار «{field}» باید عددی باشد.")
-    number = int(match.group())
+        raise WorkoutFormatError(f"مقدار «{field}» باید یک عدد صحیح باشد؛ بازه یا متن اضافی پذیرفته نیست.")
+    number = int(match.group(1))
     if not low <= number <= high:
         raise WorkoutFormatError(f"مقدار «{field}» باید بین {low} و {high} باشد.")
     return number
 
+
+def _validate_reps(value: Any, exercise_name: str) -> str:
+    """Accept a numeric rep target/range or an explicit AMRAP prescription."""
+    reps = _clean(value, "تکرار", max_length=40)
+    normalized = _digits(reps).lower().replace("–", "-").replace("—", "-")
+    if any(token in normalized for token in ("amrap", "تا ناتوانی", "حداکثر تکرار")):
+        return reps
+    numbers = [int(item) for item in re.findall(r"\d+", normalized)]
+    if not numbers or len(numbers) > 2:
+        raise WorkoutFormatError(f"تجویز تکرار برای حرکت «{exercise_name}» باید عدد یا بازه مشخص باشد.")
+    if any(number < 1 or number > 100 for number in numbers):
+        raise WorkoutFormatError(f"تکرار حرکت «{exercise_name}» باید بین ۱ تا ۱۰۰ باشد.")
+    if len(numbers) == 2 and numbers[0] > numbers[1]:
+        raise WorkoutFormatError(f"بازه تکرار حرکت «{exercise_name}» معکوس است.")
+    return reps
 
 def _extract_json(payload: Any) -> Dict[str, Any]:
     """Extract one JSON object and log safe parser diagnostics, never raw content."""
@@ -172,8 +189,9 @@ def validate_workout_plan(payload: Any, profile: Dict[str, Any] | None = None) -
         focus = _clean(day.get("focus"), "تمرکز روز", required=False, max_length=140).lower()
         exercises = day.get("exercises")
         safety_context = profile.get("safety_context") or {}
-        # Coach review never bypasses the minimum exercise-count quality gate.
-        minimum_exercises = 4 if expected_days is not None and expected_days >= 3 else 3
+        # A constrained plan may deliberately use fewer movements; do not force filler.
+        review_required = bool(safety_context.get("requires_coach_review"))
+        minimum_exercises = 1 if review_required else (4 if expected_days is not None and expected_days >= 3 else 3)
         if not isinstance(exercises, list) or not minimum_exercises <= len(exercises) <= 10:
             raise WorkoutFormatError(
                 f"روز «{day_name}» برای این پروفایل باید بین {minimum_exercises} تا ۱۰ حرکت داشته باشد؛ "
@@ -182,6 +200,7 @@ def validate_workout_plan(payload: Any, profile: Dict[str, Any] | None = None) -
 
         seen_names = set()
         day_patterns: List[str] = []
+        daily_working_sets = 0
         for ex_index, exercise in enumerate(exercises, start=1):
             if not isinstance(exercise, dict):
                 raise WorkoutFormatError(f"حرکت {ex_index} در {day_name} معتبر نیست.")
@@ -204,11 +223,13 @@ def validate_workout_plan(payload: Any, profile: Dict[str, Any] | None = None) -
                 if str(muscle).lower() not in MUSCLE_GROUPS:
                     raise WorkoutFormatError(f"گروه عضلانی نامعتبر در حرکت «{name}»: {muscle}")
             sets = _number(exercise.get("sets"), "ست", 1, 6)
-            _clean(exercise.get("reps"), "تکرار", max_length=40)
+            exercise["sets"] = sets
+            exercise["reps"] = _validate_reps(exercise.get("reps"), name)
             rest = _number(exercise.get("rest"), "استراحت (ثانیه)", 30, 600)
             exercise["rest"] = rest
-            if exercise.get("rir") not in (None, ""):
-                _number(exercise.get("rir"), "RIR", 0, 5)
+            if exercise.get("rir") in (None, ""):
+                raise WorkoutFormatError(f"RIR حرکت «{name}» مشخص نشده است؛ برای کنترل شدت باید مقدار ۰ تا ۵ ثبت شود.")
+            exercise["rir"] = _number(exercise.get("rir"), "RIR", 0, 5)
 
             skill = _clean(exercise.get("skill_level"), "سطح مهارت حرکت", max_length=20).lower()
             if skill not in {"beginner", "intermediate", "advanced"}:
@@ -218,9 +239,21 @@ def validate_workout_plan(payload: Any, profile: Dict[str, Any] | None = None) -
                     f"حرکت «{name}» برای پروفایل مبتدی به‌عنوان حرکت پیشرفته علامت‌گذاری شده است."
                 )
 
+            daily_working_sets += sets
             for muscle in muscles:
                 key = str(muscle).lower()
                 weekly_sets[key] = weekly_sets.get(key, 0) + sets
+
+        if daily_working_sets > 40:
+            raise WorkoutFormatError(
+                f"حجم روز «{day_name}» شامل {daily_working_sets} ست کاری است؛ "
+                "این حجم برای خروجی خودکار بیش‌ازحد بالاست و باید بازطراحی شود."
+            )
+        if daily_working_sets > 30:
+            warnings.append(
+                f"حجم روز «{day_name}» برابر {daily_working_sets} ست کاری است؛ "
+                "مدت جلسه، کیفیت ست‌ها و ظرفیت ریکاوری باید توسط مربی بررسی شود."
+            )
 
         focus_is_push = "push" in focus or "فشار" in focus
         focus_is_pull = "pull" in focus or "کشش" in focus
