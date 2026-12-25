@@ -17,7 +17,7 @@ from fitcoach.ai_runtime import run_ai_for_user, AIRequestBusy, AIQueueFull
 from fitcoach.program_formatter import format_workout_plan, validate_workout_plan, parse_workout_plan, WorkoutFormatError, _profile_days
 from fitcoach.excel_import import import_excel
 from fitcoach.video_analysis import analyze_video
-from fitcoach.coach_engine import analyze_training_safety
+from fitcoach.coach_engine import analyze_training_safety, evaluate_double_progression, format_progression_feedback
 from fitcoach.pain_followup import normalize_pain_choice, parse_pain_callback_data
 
 class Form(StatesGroup):
@@ -278,16 +278,16 @@ async def main():
         history = wallet_history(uid, limit=5)
         lines = ["👛 کیف پول FitCoach AI", f"موجودی: {balance:,} تومان"]
         if history:
-            lines.append("\\nآخرین تراکنش‌ها:")
+            lines.append("\nآخرین تراکنش‌ها:")
             for item in history:
                 sign = "+" if item["amount"] > 0 else ""
                 lines.append(
                     f"• {sign}{item['amount']:,} تومان | {item['description'] or item['transaction_type']}"
                 )
         else:
-            lines.append("\\nهنوز تراکنشی ثبت نشده است.")
-        lines.append("\\nافزایش موجودی و پرداخت آنلاین در مرحله اتصال درگاه فعال خواهد شد.")
-        await m.answer("\\n".join(lines))
+            lines.append("\nهنوز تراکنشی ثبت نشده است.")
+        lines.append("\nافزایش موجودی و پرداخت آنلاین در مرحله اتصال درگاه فعال خواهد شد.")
+        await m.answer("\n".join(lines))
 
     @dp.message(F.text=="👤 پروفایل من")
     async def show_profile(m):
@@ -988,6 +988,23 @@ async def main():
                 f"ست‌های ثبت‌شده: {len(data.get('logged_sets', []))}\n"
                 "هر ست با تکرار، وزنه و RIR جداگانه ذخیره شد و به نسخه دقیق برنامه متصل است."
             )
+            try:
+                history = get_exercise_progression_history(
+                    m.from_user.id, data["program_id"], data["exercise_index"]
+                )
+                if history and history[0].get("prescription"):
+                    progression = evaluate_double_progression(
+                        data.get("exercise"),
+                        history[0]["prescription"],
+                        history,
+                    )
+                    summary += "\n\n" + format_progression_feedback(progression)
+            except Exception:
+                logger.exception("Progression evaluation failed after workout log %s", log_id)
+                summary += (
+                    "\n\nارزیابی روند این حرکت فعلاً در دسترس نیست؛ "
+                    "ثبت تمرین با موفقیت ذخیره شده و اطلاعات آن از بین نرفته است."
+                )
         else:
             add_workout(
                 m.from_user.id, data["exercise"], data["set_count"],
@@ -1192,7 +1209,7 @@ async def main():
         items=pending(m.from_user.id)
         if not items: return await m.answer("درخواست معلقی وجود ندارد.")
         for x in items[-10:]:
-            await send_long_text(m, f"#{x['id']} ورزشکار {x['athlete_id']} | {x['kind']}\\n{x['content']}\\nبرای تأیید: /approve {x['id']}\\nبرای رد: /reject {x['id']} دلیل")
+            await send_long_text(m, f"#{x['id']} ورزشکار {x['athlete_id']} | {x['kind']}\n{x['content']}\nبرای تأیید: /approve {x['id']}\nبرای رد: /reject {x['id']} دلیل")
 
     @dp.message(Command("approve"))
     async def approve_cmd(m, state: FSMContext):
@@ -1204,7 +1221,7 @@ async def main():
         if not review(pid,"approved",coach_id=m.from_user.id):
             return await m.answer("این درخواست قبلاً بررسی شده یا دیگر در وضعیت انتظار نیست.")
         try:
-            for chunk in split_telegram_text(f"✅ برنامه #{pid} توسط مربی تأیید شد:\\n{x['content']}"):
+            for chunk in split_telegram_text(f"✅ برنامه #{pid} توسط مربی تأیید شد:\n{x['content']}"):
                 await bot.send_message(x["athlete_id"], chunk)
             if x.get("kind") == "workout":
                 athlete_state = await dp.fsm.get_context(

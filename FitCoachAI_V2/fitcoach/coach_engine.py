@@ -301,6 +301,26 @@ def evaluate_double_progression(
 
 
 
+
+def format_progression_feedback(result: Dict[str, Any]) -> str:
+    """Format athlete-facing feedback without prescribing an automatic load change."""
+    decision = (result or {}).get("decision")
+    rationale = str((result or {}).get("rationale") or "").strip()
+    if decision == "eligible_for_coach_review":
+        heading = "معیارهای بررسی افزایش بار برقرار شده‌اند."
+        boundary = "این نتیجه مجوز افزایش خودکار وزنه نیست؛ تغییر بار باید با بررسی مربی و امکانات وزنه انجام شود."
+    elif decision == "stop_and_review":
+        heading = "نیاز به توقف پیشرفت و بررسی درد."
+        boundary = "تا روشن شدن وضعیت درد، افزایش بار یا ادامه بر اساس این ارزیابی توصیه نمی‌شود."
+    elif decision == "observe":
+        heading = "فعلاً روند را ثبت و مشاهده می‌کنیم."
+        boundary = "هنوز معیارهای کافی برای بررسی افزایش بار تکمیل نشده‌اند."
+    else:
+        heading = "فعلاً تصمیم افزایش بار صادر نمی‌شود."
+        boundary = "داده‌ها یا نسخه تمرین برای مقایسه مطمئن کافی نیستند؛ بار را بر اساس این خروجی افزایش نده."
+    return "📈 ارزیابی روند تمرین\n" + heading + ("\n" + rationale if rationale else "") + "\n" + boundary
+
+
 def progression_guidance(
     exercise: Any, weight: Any, reps: Any, rir: Any, notes: Any = ""
 ) -> Dict[str, Any]:
