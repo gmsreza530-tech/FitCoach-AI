@@ -201,6 +201,34 @@ class DatabaseBackendTests(unittest.TestCase):
         self.assertIn("ست 1: 12 تکرار، 40.0 کیلوگرم، RIR 2.0", context)
         self.assertIn("تجویز: 3 ست × ۸ تا ۱۲ تکرار", context)
 
+
+    def test_progression_history_returns_only_exact_approved_exercise_sessions(self):
+        uid = 9876543295
+        structure = {
+            "title": "برنامه پیشرفت",
+            "weekly_schedule": [{
+                "day": "روز اول",
+                "exercises": [{"name": "پرس سینه", "sets": 2, "reps": "۸ تا ۱۲", "rir": 2}],
+            }],
+        }
+        program_id, ok, message = database.create_program_with_quota(
+            uid, 0, "workout", "test", "display", "approved",
+            structured_content=structure,
+        )
+        self.assertTrue(ok, message)
+        for reps in (12, 12):
+            database.add_structured_workout_log(
+                uid, program_id, 0,
+                [{"reps": reps, "weight": 40, "rir": 2},
+                 {"reps": reps, "weight": 40, "rir": 2}],
+            )
+        history = database.get_exercise_progression_history(uid, program_id, 0)
+        self.assertEqual(len(history), 2)
+        self.assertEqual(len(history[0]["sets"]), 2)
+        self.assertEqual(history[0]["prescription"]["reps"], "۸ تا ۱۲")
+        self.assertEqual(history[0]["sets"][0]["weight"], 40.0)
+        self.assertEqual(database.get_exercise_progression_history(uid + 1, program_id, 0), [])
+
     def test_exercise_library_schema_and_relations(self):
         timestamp = database.now()
         with database.db() as connection:
