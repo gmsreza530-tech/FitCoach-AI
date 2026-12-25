@@ -88,7 +88,7 @@ class WorkoutQualityTests(unittest.TestCase):
     def test_beginner_rejects_weighted_pullup(self):
         plan = make_plan()
         ex = plan["weekly_schedule"][0]["exercises"][0]
-        ex.update({"name": "بارفیکس با وزنه", "movement_pattern": "vertical_pull", "muscle_groups": ["back"], "skill_level": "advanced"})
+        ex.update({"name": "بارفیکس با وزنه", "movement_pattern": "vertical_pull", "muscle_groups": ["back"], "primary_muscle": "back", "skill_level": "advanced"})
         with self.assertRaises(WorkoutFormatError):
             validate_workout_plan(plan, {"experience": "مبتدی"})
 
