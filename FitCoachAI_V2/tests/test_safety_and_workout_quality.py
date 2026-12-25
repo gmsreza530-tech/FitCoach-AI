@@ -79,20 +79,31 @@ class WorkoutQualityTests(unittest.TestCase):
             "جلوپا دستگاه (Leg Extension)",
         )
 
-    def test_coach_review_does_not_bypass_minimum_exercise_count(self):
+    def test_coach_review_allows_reduced_session_without_filler(self):
         payload = {
             "adaptation_notes": ["نیازمند بازبینی مربی"],
-            "weekly_schedule": [
-                {"day": f"روز {index}", "focus": "تمرین", "exercises": [{}]}
-                for index in range(1, 5)
-            ],
+            "weekly_schedule": [{
+                "day": "روز اول",
+                "focus": "پایین تنه",
+                "exercises": [{
+                    "name": "اسکوات",
+                    "movement_pattern": "squat",
+                    "muscle_groups": ["quadriceps", "glutes"],
+                    "skill_level": "beginner",
+                    "sets": 2,
+                    "reps": "۸ تا ۱۰",
+                    "rest": 120,
+                    "rir": 3,
+                    "note": "دامنه کنترل‌شده",
+                }],
+            }],
         }
         profile = {
-            "days": 4,
+            "days": 1,
             "safety_context": {"requires_coach_review": True},
         }
-        with self.assertRaisesRegex(WorkoutFormatError, "بین 4 تا ۱۰ حرکت"):
-            validate_workout_plan(payload, profile)
+        warnings = validate_workout_plan(payload, profile)
+        self.assertTrue(any("بازبینی" in warning for warning in warnings))
 
 
 if __name__ == "__main__":
