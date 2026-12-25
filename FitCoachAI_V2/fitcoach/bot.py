@@ -449,7 +449,8 @@ async def main():
             else "approved"
         )
         pid, ok, msg = create_program_with_quota(
-            m.from_user.id, coach_id, kind, question, answer, status
+            m.from_user.id, coach_id, kind, question, answer, status,
+            structured_content=raw_answer if kind == "workout" else None,
         )
         if not ok:
             return await m.answer(msg + "\nبرای فعال‌سازی، با مربی تماس بگیر.")
@@ -686,6 +687,7 @@ async def main():
             "خروجی باید برنامه کامل و معتبر در قالب JSON استاندارد برنامه تمرینی باشد."
         )
         revised = None
+        revised_structured = None
         validation_error = None
         for attempt in range(2):
             prompt = revision_request
@@ -696,6 +698,7 @@ async def main():
                     uid, ask, p, prompt, coach_id, serialize=True, output_format="workout_json"
                 )
                 validate_workout_plan(raw, p)
+                revised_structured = raw
                 revised = format_workout_plan(raw, p)
                 break
             except WorkoutFormatError as exc:
@@ -715,7 +718,7 @@ async def main():
                 "گزارش خطا برای بررسی فنی لازم است.",
                 reply_markup=kb(show_coach_entry=is_coach(uid)),
             )
-        if not update_program_content(pid, uid, revised, pain_report):
+        if not update_program_content(pid, uid, revised, pain_report, structured_content=revised_structured):
             await state.clear()
             return await m.answer(
                 "نسخه اصلاح‌شده تولید شد اما ذخیره آن در پرونده برنامه انجام نشد؛ "
