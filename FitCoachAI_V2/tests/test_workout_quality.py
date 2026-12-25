@@ -126,6 +126,29 @@ class WorkoutQualityTests(unittest.TestCase):
         self.assertIn("پرس زیرسینه دمبل", result)
 
 
+    def test_weekly_volume_counts_primary_muscle_only(self):
+        plan = make_plan()
+        exercises = plan["weekly_schedule"][0]["exercises"]
+        for exercise in exercises:
+            exercise["sets"] = 6
+        exercises[0]["primary_muscle"] = "chest"
+        exercises[1]["primary_muscle"] = "shoulders"
+        exercises[2]["primary_muscle"] = "chest"
+        exercises[3]["primary_muscle"] = "triceps"
+
+        warnings = validate_workout_plan(plan)
+        volume_warnings = [item for item in warnings if "حجم هفتگی مستقیم" in item]
+        self.assertTrue(volume_warnings)
+        self.assertIn("chest: 12 ست مستقیم", volume_warnings[0])
+        self.assertNotIn("triceps: 24", volume_warnings[0])
+
+    def test_primary_muscle_must_belong_to_exercise_muscles(self):
+        plan = make_plan()
+        plan["weekly_schedule"][0]["exercises"][0]["primary_muscle"] = "back"
+        with self.assertRaisesRegex(WorkoutFormatError, "عضله اصلی"):
+            validate_workout_plan(plan)
+
+
 
 if __name__ == "__main__":
     unittest.main()
