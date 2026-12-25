@@ -3,6 +3,7 @@
 Uses PostgreSQL when DATABASE_URL is configured (production) and SQLite otherwise
 (local development). SQL and row access are kept compatible across both drivers.
 """
+import json
 import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timezone, timedelta
@@ -121,6 +122,15 @@ def init():
       id INTEGER PRIMARY KEY AUTOINCREMENT, athlete_id INTEGER, coach_id INTEGER,
       kind TEXT, request TEXT, content TEXT, status TEXT, created_at TEXT,
       reviewed_at TEXT, review_note TEXT
+    );
+
+    -- Keep validated machine-readable prescriptions alongside the display text.
+    -- Legacy programs remain valid and simply have no structure row.
+    CREATE TABLE IF NOT EXISTS program_structures(
+      program_id INTEGER PRIMARY KEY,
+      payload TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      FOREIGN KEY(program_id) REFERENCES programs(id) ON DELETE CASCADE
     );
 
     CREATE TABLE IF NOT EXISTS coach_athletes(
@@ -312,7 +322,7 @@ def init():
         schema = schema.replace(
             "INTEGER PRIMARY KEY AUTOINCREMENT", "BIGSERIAL PRIMARY KEY"
         )
-        for column in ("telegram_id", "athlete_id", "coach_id", "created_by", "exercise_id", "muscle_id", "equipment_id", "alternative_exercise_id"):
+        for column in ("telegram_id", "athlete_id", "coach_id", "created_by", "exercise_id", "muscle_id", "equipment_id", "alternative_exercise_id", "program_id"):
             schema = schema.replace(f"{column} INTEGER", f"{column} BIGINT")
         schema = schema.replace("INTEGER PRIMARY KEY", "BIGINT PRIMARY KEY")
 
@@ -684,7 +694,7 @@ def search_knowledge(coach_id, query, limit=7):
     return [item[1] for item in scored[:limit]]
 
 
-def create_program_with_quota(uid, coach_id, kind, request, content, status):
+def create_program_with_quota(uid, coach_id, kind, request, content, status, structured_content=None):
     """Atomically charge one plan and persist its completed program."""
     with db() as c:
         # Internal coach/admin accounts can create personal plans without an athlete subscription.
@@ -718,11 +728,47 @@ def create_program_with_quota(uid, coach_id, kind, request, content, status):
             "VALUES(?,?,?,?,?,?,?) RETURNING id",
             (uid, coach_id, kind, request, content, status, now()),
         ).fetchone()
-        return row["id"], True, "ok"
+        program_id = row["id"]
+        if structured_content is not None:
+            if kind != "workout":
+                raise ValueError("structured prescriptions are only supported for workout programs")
+            payload = _serialize_program_structure(structured_content)
+            c.execute(
+                "INSERT INTO program_structures(program_id,payload,created_at) VALUES(?,?,?)",
+                (program_id, payload, now()),
+            )
+        return program_id, True, "ok"
 
 
+def _serialize_program_structure(value):
+    """Validate and compact a machine-readable workout plan before persistence."""
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("structured workout prescription must be valid JSON") from exc
+    if not isinstance(value, dict) or not isinstance(value.get("weekly_schedule"), list):
+        raise ValueError("structured workout prescription must contain a weekly schedule")
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
 
-def update_program_content(pid, athlete_id, content, pain_report=""):
+
+def get_program_structure(program_id):
+    """Return a parsed prescription; legacy or invalid records safely return None."""
+    with db() as c:
+        row = c.execute(
+            "SELECT payload FROM program_structures WHERE program_id=?",
+            (int(program_id),),
+        ).fetchone()
+    if not row:
+        return None
+    try:
+        payload = json.loads(row["payload"])
+    except (TypeError, ValueError):
+        return None
+    return payload if isinstance(payload, dict) else None
+
+
+def update_program_content(pid, athlete_id, content, pain_report="", structured_content=None):
     """Replace an athlete's own program after a validated pain-based revision."""
     with db() as c:
         cursor = c.execute(
@@ -731,7 +777,25 @@ def update_program_content(pid, athlete_id, content, pain_report=""):
             (str(content), "\nگزارش درد و بازبینی پس از تولید: " + str(pain_report)[:900],
              int(pid), int(athlete_id)),
         )
-        return cursor.rowcount == 1
+        if cursor.rowcount != 1:
+            return False
+        # A pain-based revision must replace the machine-readable prescription
+        # together with the display text. Never leave a stale plan executable.
+        if structured_content is None:
+            c.execute("DELETE FROM program_structures WHERE program_id=?", (int(pid),))
+        else:
+            payload = _serialize_program_structure(structured_content)
+            c.execute(
+                """
+                INSERT INTO program_structures(program_id,payload,created_at)
+                VALUES(?,?,?)
+                ON CONFLICT(program_id) DO UPDATE SET
+                  payload=excluded.payload,
+                  created_at=excluded.created_at
+                """,
+                (int(pid), payload, now()),
+            )
+        return True
 
 
 def create_program(uid, coach_id, kind, request, content, status):
