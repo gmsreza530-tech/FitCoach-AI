@@ -14,7 +14,7 @@ from fitcoach.ai import ask, analyze_body_photo, AIServiceError, AIRateLimitErro
 
 logger = logging.getLogger(__name__)
 from fitcoach.ai_runtime import run_ai_for_user, AIRequestBusy, AIQueueFull
-from fitcoach.program_formatter import format_workout_plan, validate_workout_plan, WorkoutFormatError, _profile_days
+from fitcoach.program_formatter import format_workout_plan, validate_workout_plan, parse_workout_plan, WorkoutFormatError, _profile_days
 from fitcoach.excel_import import import_excel
 from fitcoach.video_analysis import analyze_video
 from fitcoach.coach_engine import analyze_training_safety
@@ -414,8 +414,9 @@ async def main():
                         logger.error("Workout AI generation failed: error_type=%s", type(exc).__name__)
                         return await m.answer("سرویس هوش مصنوعی موقتاً پاسخ نداد. هیچ برنامه‌ای ذخیره نشد؛ چند دقیقه بعد دوباره تلاش کن.")
                 try:
-                    quality_warnings = validate_workout_plan(raw_answer, p)
-                    answer = format_workout_plan(raw_answer, p)
+                    structured_workout = parse_workout_plan(raw_answer)
+                    quality_warnings = validate_workout_plan(structured_workout, p)
+                    answer = format_workout_plan(structured_workout, p)
                     validation_error = None
                     break
                 except WorkoutFormatError as exc:
@@ -450,7 +451,7 @@ async def main():
         )
         pid, ok, msg = create_program_with_quota(
             m.from_user.id, coach_id, kind, question, answer, status,
-            structured_content=raw_answer if kind == "workout" else None,
+            structured_content=structured_workout if kind == "workout" else None,
         )
         if not ok:
             return await m.answer(msg + "\nبرای فعال‌سازی، با مربی تماس بگیر.")
@@ -697,9 +698,9 @@ async def main():
                 raw = await run_ai_for_user(
                     uid, ask, p, prompt, coach_id, serialize=True, output_format="workout_json"
                 )
-                validate_workout_plan(raw, p)
-                revised_structured = raw
-                revised = format_workout_plan(raw, p)
+                revised_structured = parse_workout_plan(raw)
+                validate_workout_plan(revised_structured, p)
+                revised = format_workout_plan(revised_structured, p)
                 break
             except WorkoutFormatError as exc:
                 validation_error = str(exc)
