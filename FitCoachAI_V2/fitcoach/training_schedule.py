@@ -82,7 +82,10 @@ def validate_session_weekdays(profile: dict, sessions: list[dict]) -> list[str] 
     raw_weekdays = profile.get("training_weekdays")
     if raw_weekdays in (None, "", []):
         return None
-    expected = parse_training_weekdays(raw_weekdays, int(profile["days"]) if profile.get("days") not in (None, "") else None)
+    expected_sessions = profile.get("days")
+    if expected_sessions not in (None, ""):
+        expected_sessions = int(str(expected_sessions).translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")))
+    expected = parse_training_weekdays(raw_weekdays, expected_sessions)
     if not expected:
         return None
     if len(sessions) != len(expected):
