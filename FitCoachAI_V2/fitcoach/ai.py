@@ -311,7 +311,7 @@ def ask(
                 "هیچ متن قبل یا بعد JSON ننویس. ساختار دقیق: "
                 '{"title":"عنوان","goal":"هدف","warmup":"گرم‌کردن",'
                 '"weekly_schedule":[{"day":"روز اول","focus":"Push یا Pull یا Legs یا Full Body",'
-                '"exercises":[{"name":"نام حرکت","movement_pattern":"horizontal_push",'
+                '"exercises":[{"exercise_id":123,"name":"نام حرکت","movement_pattern":"horizontal_push",'
                 '"muscle_groups":["chest"],"primary_muscle":"chest","skill_level":"beginner",'
                 '"sets":3,"reps":"۸ تا ۱۲","rest":90,'
                 '"rir":2,"note":"نکته اجرا"}],"note":"نکته روز"}],'
@@ -343,6 +343,15 @@ def ask(
                 "\n\nقرارداد اعتبارسنجی پیش از تولید (الزام‌آور):\n" + generation_contract
             ),
         })
+        catalog_prompt = profile.get("_approved_exercise_catalog_prompt")
+        if catalog_prompt:
+            messages.append({
+                "role": "system",
+                "content": (
+                    "انتخاب حرکت فقط از بانک تأییدشده مجاز است. شناسه و فراداده بانک منبع حقیقت‌اند؛ "
+                    "هرگز حرکت یا شناسه جدید نساز.\\n" + str(catalog_prompt)[:12000]
+                ),
+            })
     messages.extend(_normalize_history(history))
     # Keep the current user turn bounded before it reaches the provider.
     messages.append({"role": "user", "content": question[:2200]})
