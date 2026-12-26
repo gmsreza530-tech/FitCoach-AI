@@ -36,7 +36,7 @@ class TrainingScheduleTests(unittest.TestCase):
     def test_rejects_duplicate_or_wrong_number_of_days(self):
         with self.assertRaisesRegex(ValueError, "تکراری"):
             parse_training_weekdays("شنبه، شنبه", 2)
-        with self.assertRaisesRegex(ValueError, "دقیقاً ۳ روز"):
+        with self.assertRaisesRegex(ValueError, "دقیقاً 3 روز"):
             parse_training_weekdays("شنبه، دوشنبه", 3)
 
     def test_requires_exact_one_to_one_mapping_to_profile_days(self):
