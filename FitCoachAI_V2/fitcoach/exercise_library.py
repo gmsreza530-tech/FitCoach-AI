@@ -127,3 +127,78 @@ def select_approved_exercises(profile: dict[str, Any], limit: int = 80) -> list[
         if len(selected) >= limit:
             break
     return selected
+
+
+class ExerciseCatalogError(ValueError):
+    """Raised when the model selects an exercise outside its approved allow-list."""
+
+
+def build_catalog_prompt(candidates: list[dict[str, Any]]) -> str:
+    """Create a compact, explicit allow-list for one workout generation request."""
+    import json
+
+    compact = []
+    for item in candidates:
+        compact.append({
+            "exercise_id": item["id"],
+            "name_fa": item["name_fa"],
+            "name_en": item["name_en"],
+            "movement_pattern": item["movement_pattern"],
+            "muscle_groups": item["muscle_groups"],
+            "primary_muscle": item["primary_muscle"],
+            "skill_level": item["difficulty"] if item["difficulty"] != "all" else "beginner",
+        })
+    return (
+        "فهرست مجاز حرکات این درخواست (تنها منبع مجاز انتخاب حرکت):\n"
+        + json.dumps(compact, ensure_ascii=False, separators=(",", ":"))
+        + "\nقواعد قطعی: برای هر حرکت دقیقاً exercise_id را از فهرست بالا انتخاب کن. "
+        "هیچ حرکت جدید، نام مستعار، شناسه ساختگی یا حرکت خارج از فهرست نساز. "
+        "name، movement_pattern، muscle_groups، primary_muscle و skill_level را عیناً "
+        "از همان رکورد بردار. اگر برای تکمیل ایمن برنامه گزینه کافی نیست، برنامه ناقص یا "
+        "حرکت ساختگی تولید نکن؛ خطای CATALOG_INSUFFICIENT را در فیلد title قرار بده."
+    )
+
+
+def bind_workout_to_catalog(
+    workout: dict[str, Any], candidates: list[dict[str, Any]]
+) -> dict[str, Any]:
+    """Reject invented IDs and replace model-authored movement metadata with DB truth."""
+    if not isinstance(workout, dict):
+        raise ExerciseCatalogError("ساختار برنامه برای تطبیق با بانک حرکات معتبر نیست.")
+    by_id = {int(item["id"]): item for item in candidates}
+    schedule = workout.get("weekly_schedule")
+    if not isinstance(schedule, list):
+        raise ExerciseCatalogError("جلسات برنامه برای تطبیق با بانک حرکات معتبر نیست.")
+    for day in schedule:
+        if not isinstance(day, dict) or not isinstance(day.get("exercises"), list):
+            raise ExerciseCatalogError("فهرست حرکات یکی از جلسات معتبر نیست.")
+        seen_ids: set[int] = set()
+        for exercise in day["exercises"]:
+            if not isinstance(exercise, dict):
+                raise ExerciseCatalogError("رکورد حرکت معتبر نیست.")
+            raw_id = exercise.get("exercise_id")
+            try:
+                exercise_id = int(raw_id)
+            except (TypeError, ValueError):
+                raise ExerciseCatalogError(
+                    "یک حرکت بدون exercise_id معتبر از بانک حرکات انتخاب شده است."
+                )
+            item = by_id.get(exercise_id)
+            if item is None:
+                raise ExerciseCatalogError(
+                    f"شناسه حرکت {exercise_id} در فهرست مجاز این درخواست وجود ندارد."
+                )
+            if exercise_id in seen_ids:
+                raise ExerciseCatalogError(
+                    f"حرکت «{item['name_fa']}» در یک جلسه بیش از یک‌بار انتخاب شده است."
+                )
+            seen_ids.add(exercise_id)
+            exercise["exercise_id"] = exercise_id
+            exercise["name"] = item["name_fa"]
+            exercise["movement_pattern"] = item["movement_pattern"]
+            exercise["muscle_groups"] = list(item["muscle_groups"])
+            exercise["primary_muscle"] = item["primary_muscle"]
+            exercise["skill_level"] = (
+                item["difficulty"] if item["difficulty"] != "all" else "beginner"
+            )
+    return workout
