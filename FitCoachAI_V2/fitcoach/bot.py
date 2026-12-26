@@ -370,8 +370,8 @@ async def main():
             answer = None
             validation_error = None
 
-            # A second provider call can compound a Groq rate-limit or capacity error.
-            # Keep one generation attempt; local validation remains mandatory before save.
+            # Allow one bounded regeneration after deterministic validation failure.
+            # Keep the output budget conservative to reduce Groq TPM reservations.
             for attempt in range(2):
                 retry_question = question
                 if validation_error:
@@ -388,13 +388,16 @@ async def main():
                         + ". تمام پروفایل ورزشکار را دوباره مبنا قرار بده."
                         + session_instruction
                         + " یک برنامه کامل و تازه تولید کن؛ فقط JSON معتبر با تمام فیلدهای اجباری. "
-                        "خروجی قبلی را ادامه نده، تعداد جلسات را تغییر نده و متن ناقص را تکرار نکن."
+                        "خروجی قبلی را ادامه نده، تعداد جلسات را تغییر نده و متن ناقص را تکرار نکن. "
+                        "فقط از کلیدها و مقادیر enum دقیق قرارداد استفاده کن؛ JSON باید از نظر نحوی معتبر باشد: "
+                        "تمام کلیدها و رشته‌ها داخل دابل‌کوتیشن، بین اعضا و فیلدها کاما، بدون کامای انتهایی، "
+                        "بدون توضیح یا Markdown."
                     )
                     if attempt > 0:
                         retry_question += (
-                            " برای جلوگیری از قطع‌شدن خروجی، JSON را فشرده تولید کن: "
-                            "در هر جلسه حداقل تعداد مجاز حرکت را انتخاب کن، نکته هر حرکت حداکثر ۸۰ نویسه، "
-                            "گرم‌کردن و سردکردن کوتاه، حداکثر ۳ نکته عمومی و دقیقاً ۲ نکته تطبیق. "
+                            " این تلاش اصلاحی است؛ ساختار را تا حد ممکن فشرده نگه دار: "
+                            "در هر جلسه حداقل تعداد مجاز حرکت، نکته هر حرکت حداکثر ۶۰ نویسه، "
+                            "گرم‌کردن و سردکردن کوتاه، حداکثر ۲ نکته عمومی و دقیقاً ۱ تا ۲ نکته تطبیق. "
                             "هیچ فیلد اجباری یا قاعده ایمنی را حذف نکن."
                         )
 
@@ -404,7 +407,7 @@ async def main():
                         raw_answer = await run_ai_for_user(
                             uid, ask, p, retry_question, coach_id, serialize=True,
                             output_format="workout_json",
-                            workout_output_tokens=8192 if attempt == 0 else 12288,
+                            workout_output_tokens=6144,
                         )
                         break
                     except AIRateLimitError as exc:
