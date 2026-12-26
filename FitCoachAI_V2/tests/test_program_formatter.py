@@ -68,6 +68,16 @@ class WorkoutFormatterTests(unittest.TestCase):
         self.assertIn("استراحت: ۱۲۰ ثانیه  |  RIR: ۲", result)
         self.assertIn("آزمون", result)
 
+    def test_renders_declared_calendar_weekday(self):
+        from copy import deepcopy
+        payload = deepcopy(VALID)
+        payload["weekly_schedule"][0]["weekday"] = "شنبه"
+        result = format_workout_plan(
+            payload,
+            {"name": "آزمون", "goal": "قدرت", "days": 1, "training_weekdays": ["saturday"]},
+        )
+        self.assertIn("📅 روز اول | پایین تنه | شنبه", result)
+
     def test_reps_parser_rejects_malformed_text_and_accepts_explicit_forms(self):
         from copy import deepcopy
         from fitcoach.program_formatter import validate_workout_plan
