@@ -20,10 +20,6 @@ from fitcoach.video_analysis import analyze_video
 from fitcoach.coach_engine import analyze_training_safety, evaluate_double_progression, format_progression_feedback
 from fitcoach.pain_followup import normalize_pain_choice, parse_pain_callback_data
 from fitcoach.training_schedule import parse_training_weekdays, WEEKDAY_FA
-from fitcoach.exercise_library import (
-    select_approved_exercises, build_catalog_prompt, bind_workout_to_catalog,
-    ExerciseCatalogError,
-)
 
 class Form(StatesGroup):
     name=State(); age=State(); sex=State(); height=State(); weight=State()
@@ -368,24 +364,7 @@ async def main():
         coach_id = uid if staff_mode else athlete_coach(uid)
         if coach_id is None:
             return await m.answer("هنوز مربی به حساب تو اختصاص داده نشده است. مدیر باید با دستور /assign شناسه_ورزشکار شناسه_مربی این اتصال را انجام دهد.")
-        if kind == "workout":
-            try:
-                approved_candidates = select_approved_exercises(p, limit=80)
-            except Exception as exc:
-                logger.error("Approved exercise catalog lookup failed: error_type=%s", type(exc).__name__)
-                return await m.answer(
-                    "بانک حرکات تأییدشده موقتاً در دسترس نیست؛ برای جلوگیری از پیشنهاد حرکت بررسی‌نشده، "
-                    "برنامه‌ای ساخته نشد. لطفاً کمی بعد دوباره تلاش کن."
-                )
-            if not approved_candidates:
-                return await m.answer(
-                    "هنوز حرکت تأییدشده و سازگار با تجهیزات و محدودیت‌های پروفایل در بانک حرکات موجود نیست. "
-                    "برای حفظ ایمنی، فعلاً برنامه‌ای با حرکت حدسی تولید نمی‌کنم. پس از تأیید علمی حرکات مناسب، "
-                    "امکان ساخت برنامه فعال می‌شود."
-                )
-            p["_approved_exercise_catalog"] = approved_candidates
-            p["_approved_exercise_catalog_prompt"] = build_catalog_prompt(approved_candidates)
-        await m.answer("در حال ساخت پاسخ بر اساس پروفایل و بانک حرکات تأییدشده... ⏳")
+        await m.answer("در حال ساخت پاسخ بر اساس پروفایل و فایل‌های دانش مربی... ⏳")
         if kind == "workout":
             quality_warnings = []
             answer = None
@@ -459,14 +438,11 @@ async def main():
                         return await m.answer("سرویس هوش مصنوعی موقتاً پاسخ نداد. هیچ برنامه‌ای ذخیره نشد؛ چند دقیقه بعد دوباره تلاش کن.")
                 try:
                     structured_workout = parse_workout_plan(raw_answer)
-                    structured_workout = bind_workout_to_catalog(
-                        structured_workout, p.get("_approved_exercise_catalog") or []
-                    )
                     quality_warnings = validate_workout_plan(structured_workout, p)
                     answer = format_workout_plan(structured_workout, p)
                     validation_error = None
                     break
-                except (WorkoutFormatError, ExerciseCatalogError) as exc:
+                except WorkoutFormatError as exc:
                     validation_error = str(exc)
                     # Log only the validator's structural reason, never raw model output or profile data.
                     logger.warning(
@@ -746,9 +722,6 @@ async def main():
                     uid, ask, p, prompt, coach_id, serialize=True, output_format="workout_json"
                 )
                 revised_structured = parse_workout_plan(raw)
-                revised_structured = bind_workout_to_catalog(
-                    revised_structured, p.get("_approved_exercise_catalog") or []
-                )
                 validate_workout_plan(revised_structured, p)
                 revised = format_workout_plan(revised_structured, p)
                 break
