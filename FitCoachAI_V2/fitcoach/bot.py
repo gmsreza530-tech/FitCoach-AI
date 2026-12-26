@@ -20,6 +20,7 @@ from fitcoach.video_analysis import analyze_video
 from fitcoach.coach_engine import analyze_training_safety, evaluate_double_progression, format_progression_feedback
 from fitcoach.pain_followup import normalize_pain_choice, parse_pain_callback_data
 from fitcoach.training_schedule import parse_training_weekdays, WEEKDAY_FA
+from fitcoach.exercise_review import pending_exercises, exercise_review_detail, review_exercise
 from fitcoach.exercise_library import (
     select_approved_exercises, build_catalog_prompt, bind_workout_to_catalog,
     ExerciseCatalogError,
@@ -1319,6 +1320,70 @@ async def main():
         try: await bot.send_message(x["athlete_id"],f"برنامه #{pid} فعلاً تأیید نشد.\nتوضیح مربی: {note}")
         except: pass
         await m.answer("درخواست رد شد.")
+
+    # Exercise catalog review is restricted to configured administrators.
+    @dp.message(Command("exercise_review"))
+    async def exercise_review_cmd(m: Message):
+        if m.from_user.id not in ADMIN_IDS:
+            return await m.answer("⛔ بازبینی بانک حرکات فقط برای مدیر مجاز است.")
+        parts = (m.text or "").split()
+        try:
+            page = max(0, int(parts[1]) - 1) if len(parts) > 1 else 0
+        except ValueError:
+            return await m.answer("فرمت: /exercise_review [شماره صفحه]")
+        items, total = pending_exercises(page=page, page_size=5)
+        if not items:
+            return await m.answer("حرکت پیش‌نویسی برای بازبینی وجود ندارد.")
+        for item in items:
+            detail = exercise_review_detail(item["id"])
+            if not detail:
+                continue
+            muscles = "، ".join(
+                f"{x['name_fa']} ({x['role']})" for x in detail["muscles"]
+            ) or "ثبت نشده"
+            equipment = "، ".join(x["name_fa"] for x in detail["equipment"]) or "ثبت نشده"
+            instructions = "\\n".join(
+                f"{x['step_number']}. {x['instruction']}" for x in detail["instructions_fa"]
+            ) or "دستور اجرای فارسی ثبت نشده"
+            text = (
+                f"🏋️ بازبینی حرکت #{detail['id']} | {detail['slug']}\\n"
+                f"نام: {detail['name_fa']} / {detail['name_en']}\\n"
+                f"الگو: {detail['movement_pattern']} | سطح: {detail['difficulty']}\\n"
+                f"عضلات: {muscles}\\nتجهیزات: {equipment}\\n"
+                f"توضیح: {detail['description_fa'] or 'ثبت نشده'}\\n"
+                f"دستور اجرا:\\n{instructions}\\n\\n"
+                "تأیید فقط پس از بررسی فنی حرکت، دامنه، خطاهای رایج و تناسب سطح انجام شود. "
+                "رسانه‌ای برای این حرکت به‌صورت خودکار تأیید نمی‌شود."
+            )
+            keyboard = InlineKeyboardMarkup(inline_keyboard=[[
+                InlineKeyboardButton(text="✅ تأیید حرکت", callback_data=f"exrev:approved:{detail['id']}"),
+                InlineKeyboardButton(text="🗄 بایگانی", callback_data=f"exrev:archived:{detail['id']}"),
+            ]])
+            await m.answer(text, reply_markup=keyboard)
+        pages = max(1, (total + 4) // 5)
+        await m.answer(f"صفحه {page + 1} از {pages} | پیش‌نویس‌های باقی‌مانده: {total}")
+
+    @dp.callback_query(F.data.startswith("exrev:"))
+    async def exercise_review_callback(call: CallbackQuery):
+        if call.from_user.id not in ADMIN_IDS:
+            return await call.answer("دسترسی مدیر لازم است.", show_alert=True)
+        try:
+            _, decision, raw_id = call.data.split(":", 2)
+            exercise_id = int(raw_id)
+            updated = review_exercise(
+                exercise_id, decision, reviewer_id=call.from_user.id,
+                note="تصمیم ثبت‌شده از پنل بازبینی تلگرام",
+            )
+        except (ValueError, KeyError):
+            return await call.answer("درخواست نامعتبر است.", show_alert=True)
+        if not updated:
+            return await call.answer("این حرکت قبلاً بررسی شده یا دیگر پیش‌نویس نیست.", show_alert=True)
+        label = "تأیید شد" if decision == "approved" else "بایگانی شد"
+        await call.message.edit_reply_markup(reply_markup=None)
+        await call.answer(f"حرکت {label}.")
+        await call.message.answer(
+            f"وضعیت حرکت #{exercise_id}: {label}. تصمیم و شناسه بازبین در سابقه ثبت شد."
+        )
 
     @dp.message(Command("assign"))
     async def assign_cmd(m: Message):
