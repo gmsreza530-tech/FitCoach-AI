@@ -71,7 +71,7 @@ class WorkoutJsonGenerationTests(unittest.TestCase):
             ai.ask(profile, "برنامه تمرینی بساز", 123, output_format="workout_json")
 
         messages = groq_mock.return_value.chat.completions.create.call_args.kwargs["messages"]
-                system_text = "\n".join(
+        system_text = "\n".join(m["content"] for m in messages if m["role"] == "system")
         for value in ("Athlete", "25", "180", "80", "muscle gain", "beginner",
                       "full gym", "7 hours sleep", "avoid painful movements"):
             self.assertIn(value, system_text)
@@ -92,7 +92,7 @@ class WorkoutJsonGenerationTests(unittest.TestCase):
         }
         with patch.object(ai, "GROQ_API_KEY", "test-key"):
             ai.ask(profile, "برنامه بساز", 123, output_format="workout_json")
-        system_text = "\\n".join(
+        system_text = "\n".join(
             message["content"] for message in groq_mock.return_value.chat.completions.create.call_args.kwargs["messages"]
             if message["role"] == "system"
         )
