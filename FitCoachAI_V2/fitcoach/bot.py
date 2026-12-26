@@ -719,7 +719,21 @@ async def main():
                 "شانه، زانو، کمر، آرنج، مچ، لگن یا ناحیه دیگری؟ "
                 "اگر چند ناحیه درگیر است، همه را بنویس."
             )
-        await m.answer("اطلاعات درد دریافت شد؛ در حال بازبینی برنامه و جایگزینی حرکات نامناسب... ⏳")
+        try:
+            approved_candidates = select_approved_exercises(p, limit=80)
+        except Exception as exc:
+            logger.error("Approved exercise catalog lookup failed during pain revision: error_type=%s", type(exc).__name__)
+            await state.clear()
+            return await m.answer("بانک حرکات تأییدشده در دسترس نیست؛ برنامه قبلی بدون تغییر حفظ شد.")
+        if not approved_candidates:
+            await state.clear()
+            return await m.answer(
+                "برای وضعیت فعلی، حرکت تأییدشده و سازگار در بانک پیدا نشد؛ "
+                "برنامه قبلی را خودکار تغییر ندادم و باید مربی/متخصص آن را بررسی کند."
+            )
+        p["_approved_exercise_catalog"] = approved_candidates
+        p["_approved_exercise_catalog_prompt"] = build_catalog_prompt(approved_candidates)
+        await m.answer("اطلاعات درد دریافت شد؛ در حال بازبینی برنامه با حرکات تأییدشده... ⏳")
         original_plan = data.get("pain_original_plan") or ""
         coach_id = data.get("pain_coach_id")
         pid = data.get("pain_program_id")
@@ -746,6 +760,9 @@ async def main():
                     uid, ask, p, prompt, coach_id, serialize=True, output_format="workout_json"
                 )
                 revised_structured = parse_workout_plan(raw)
+                revised_structured = bind_workout_to_catalog(
+                    revised_structured, p.get("_approved_exercise_catalog") or []
+                )
                 validate_workout_plan(revised_structured, p)
                 revised = format_workout_plan(revised_structured, p)
                 break
