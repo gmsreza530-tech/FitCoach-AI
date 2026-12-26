@@ -209,6 +209,25 @@ class WorkoutQualityTests(unittest.TestCase):
         self.assertIn("chest: 18 ست کسری", session_warnings[0])
 
 
+    def test_short_rest_on_multi_joint_exercises_requires_review(self):
+        plan = make_plan()
+        exercises = plan["weekly_schedule"][0]["exercises"]
+        exercises[0]["rest"] = 60
+        exercises[1]["rest"] = 75
+        # Shorter rests on isolation exercises are not caught by this rule.
+        exercises[2]["rest"] = 60
+        warnings = validate_workout_plan(plan)
+        rest_warnings = [item for item in warnings if "استراحت کمتر از ۹۰ ثانیه" in item]
+        self.assertEqual(len(rest_warnings), 1)
+        self.assertIn("پرس سینه (60 ثانیه)", rest_warnings[0])
+        self.assertIn("پرس سرشانه دمبل (75 ثانیه)", rest_warnings[0])
+        self.assertNotIn("فلای سینه دستگاه", rest_warnings[0])
+
+    def test_ninety_second_multi_joint_rest_does_not_trigger_short_rest_warning(self):
+        warnings = validate_workout_plan(make_plan())
+        self.assertFalse(any("استراحت کمتر از ۹۰ ثانیه" in item for item in warnings))
+
+
 
 if __name__ == "__main__":
     unittest.main()
