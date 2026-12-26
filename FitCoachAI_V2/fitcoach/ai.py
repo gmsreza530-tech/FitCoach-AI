@@ -349,7 +349,7 @@ def ask(
                 "role": "system",
                 "content": (
                     "انتخاب حرکت فقط از بانک تأییدشده مجاز است. شناسه و فراداده بانک منبع حقیقت‌اند؛ "
-                    "هرگز حرکت یا شناسه جدید نساز.\\n" + str(catalog_prompt)[:12000]
+                    "هرگز حرکت یا شناسه جدید نساز.\n" + str(catalog_prompt)[:12000]
                 ),
             })
     messages.extend(_normalize_history(history))
