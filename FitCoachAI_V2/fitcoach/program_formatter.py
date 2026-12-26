@@ -162,6 +162,60 @@ def _is_beginner(profile: Dict[str, Any]) -> bool:
     return "beginner" in level or "مبتدی" in level or "تازه‌کار" in level
 
 
+def build_workout_generation_contract(profile: Dict[str, Any] | None = None) -> str:
+    """Build the model's pre-generation contract from the same rules used by validation."""
+    profile = profile or {}
+    safety = profile.get("safety_context") or {}
+    expected_days = _profile_days(profile)
+    review_required = bool(safety.get("requires_coach_review"))
+    minimum_exercises = 1 if review_required else (4 if expected_days is not None and expected_days >= 3 else 3)
+    blocked = sorted(set(safety.get("blocked_patterns") or []))
+    patterns = ", ".join(sorted(MOVEMENT_PATTERNS))
+    muscles = ", ".join(sorted(MUSCLE_GROUPS))
+    lines = [
+        "قرارداد قطعی پیش از تولید؛ این قواعد از همان اعتبارسنج نهایی برنامه استخراج شده‌اند و باید قبل از نوشتن JSON رعایت شوند.",
+        "خروجی باید دقیقاً یک شیء JSON باشد؛ هیچ متن یا Markdown بیرون JSON ننویس.",
+        "ریشه JSON باید کلیدهای title, goal, warmup, weekly_schedule, cooldown, general_notes, medical_cautions, adaptation_notes را داشته باشد.",
+        "هر جلسه باید day, focus, exercises داشته باشد؛ dayها یکتا باشند.",
+        f"هر جلسه باید بین {minimum_exercises} تا ۱۰ حرکت داشته باشد؛ حرکت تکراری در یک جلسه ممنوع است.",
+        "هر حرکت باید name, movement_pattern, muscle_groups, primary_muscle, skill_level, sets, reps, rest, rir, note داشته باشد.",
+        f"movement_pattern فقط یکی از این مقادیر است: {patterns}.",
+        f"muscle_groups فقط از این مقادیر انتخاب شود: {muscles} و باید آرایه غیرخالی باشد.",
+        "primary_muscle باید دقیقاً یک مقدار معتبر و عضو همان muscle_groups باشد.",
+        "skill_level فقط beginner یا intermediate یا advanced باشد.",
+        "sets عدد صحیح ۱ تا ۶؛ rest عدد صحیح ثانیه ۳۰ تا ۶۰۰؛ rir عدد صحیح ۰ تا ۵ باشد.",
+        "reps فقط یک عدد یا بازه صعودی ۱ تا ۱۰۰ یا AMRAP مستقل یا «تا ناتوانی» یا «حداکثر تکرار» باشد؛ عدد یا متن اضافه ممنوع است.",
+        "مجموع ست‌های کاری هر جلسه نباید از ۴۰ بیشتر شود.",
+        "adaptation_notes باید آرایه‌ای شامل ۱ تا ۵ رشته غیرخالی باشد؛ فقط داده‌های واقعی پروفایل و سوابق را ذکر کن و در نبود داده صریحاً اعلام کن.",
+        f"الگوهای حرکتی ممنوع این ورزشکار: {', '.join(blocked) if blocked else 'هیچ الگوی ممنوعی در safety_context ثبت نشده است'}. هیچ‌کدام را استفاده نکن.",
+        "اگر focus شامل Push است، الگوی کششی در همان جلسه نگذار؛ اگر focus شامل Pull است، الگوی فشاری در همان جلسه نگذار.",
+        "برای ورزشکار مبتدی حرکت پیشرفته یا حرکات weighted pull-up، muscle-up، snatch و clean and jerk انتخاب نکن.",
+        "در پروفایل‌های ۳ جلسه یا بیشتر، پوشش هفتگی chest, back, shoulders, quadriceps, hamstrings, glutes, core الزامی است؛ مگر اینکه تمام الگوهای فشار و کشش بالاتنه مسدود باشند که در آن صورت هشدار بازبینی تخصصی را در medical_cautions ثبت کن.",
+        "برای درد فعال یا محدودیت، ایمنی بر تعداد حرکت و حجم اولویت دارد؛ هیچ حرکت یا توصیه‌ای برای تمرین با درد پیشنهاد نده.",
+        "هشدارهای حجم یا استراحت کوتاه را به‌عنوان هشدار بازبینی در نظر بگیر، نه مجوز عبور از محدودیت‌های سخت بالا.",
+    ]
+    if expected_days is not None:
+        lines.append(f"weekly_schedule باید دقیقاً {expected_days} جلسه داشته باشد؛ روز استراحت را به‌عنوان جلسه درج نکن.")
+    else:
+        lines.append("تعداد جلسات هفتگی معتبر نیست؛ تعداد را حدس نزن و به‌جای ساخت برنامه سؤال روشن‌کننده بپرس.")
+    try:
+        from fitcoach.training_schedule import parse_training_weekdays, WEEKDAY_FA
+        weekdays = parse_training_weekdays(profile.get("training_weekdays"), expected_days)
+    except (TypeError, ValueError):
+        weekdays = None
+    if weekdays:
+        lines.append(
+            "روزهای تقویمی مجاز دقیقاً این‌ها هستند: "
+            + "، ".join(WEEKDAY_FA[day] for day in weekdays)
+            + "؛ فیلد weekday هر جلسه باید یکی از این روزها باشد و هر روز دقیقاً یک بار بیاید."
+        )
+    else:
+        lines.append("روز تقویمی ثبت نشده؛ weekday نساز و فاصله ریکاوری تقویمی را حدس نزن.")
+    if safety.get("pain_signal") and safety.get("needs_clarification"):
+        lines.append("توقف ایمنی: محل یا وضعیت درد روشن نیست؛ برنامه تمرینی تولید نکن و فقط سؤال روشن‌کننده درباره محل و وضعیت فعلی درد بپرس.")
+    return "\n".join(f"- {line}" for line in lines)
+
+
 def parse_workout_plan(payload: Any) -> Dict[str, Any]:
     """Return the JSON object using the same tolerant extraction as validation."""
     return _extract_json(payload)
