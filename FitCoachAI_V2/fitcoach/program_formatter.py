@@ -18,6 +18,22 @@ MUSCLE_GROUPS = {
     "chest", "back", "shoulders", "triceps", "biceps", "quadriceps",
     "hamstrings", "glutes", "calves", "core",
 }
+# Common model-generated anatomical labels mapped to canonical training categories.
+# Unknown labels remain hard validation failures.
+MUSCLE_GROUP_ALIASES = {
+    "lower back": "back", "upper back": "back", "lats": "back",
+    "latissimus dorsi": "back", "erector spinae": "back",
+    "pecs": "chest", "pectorals": "chest",
+    "delts": "shoulders", "deltoids": "shoulders",
+    "quads": "quadriceps",
+    "abs": "core", "abdominal": "core", "abdominals": "core", "obliques": "core",
+    "glute": "glutes", "gluteus maximus": "glutes",
+}
+
+
+def _canonical_muscle_group(value: Any) -> str:
+    muscle = str(value or "").strip().casefold()
+    return MUSCLE_GROUP_ALIASES.get(muscle, muscle)
 PUSH_PATTERNS = {"horizontal_push", "vertical_push"}
 PULL_PATTERNS = {"horizontal_pull", "vertical_pull"}
 MULTI_JOINT_PATTERNS = {
@@ -136,7 +152,9 @@ def _extract_json(payload: Any) -> Dict[str, Any]:
             len(payload), len(candidate), exc.lineno, exc.colno, exc.pos,
             exc.msg[:120], bool(text[:start].strip()), bool(text[end + 1:].strip()),
         )
-        raise WorkoutFormatError("ساختار برنامه قابل خواندن نیست.") from exc
+        raise WorkoutFormatError(
+            f"ساختار برنامه قابل خواندن نیست (خطای نحوی JSON در خط {exc.lineno}، ستون {exc.colno}: {exc.msg})."
+        ) from exc
     if not isinstance(data, dict):
         logger.warning(
             "Workout JSON parse failed: reason=root_not_object payload_chars=%d",
@@ -181,6 +199,7 @@ def build_workout_generation_contract(profile: Dict[str, Any] | None = None) -> 
         "هر حرکت باید name, movement_pattern, muscle_groups, primary_muscle, skill_level, sets, reps, rest, rir, note داشته باشد.",
         f"movement_pattern فقط یکی از این مقادیر است: {patterns}.",
         f"muscle_groups فقط از این مقادیر انتخاب شود: {muscles} و باید آرایه غیرخالی باشد.",
+        "از نام‌های ناحیه‌ای مثل lower back یا upper back استفاده نکن؛ برای همه بخش‌های پشت فقط back بنویس. abs و obliques برابر core هستند؛ quads برابر quadriceps و delts برابر shoulders است.",
         "primary_muscle باید دقیقاً یک مقدار معتبر و عضو همان muscle_groups باشد.",
         "skill_level فقط beginner یا intermediate یا advanced باشد.",
         "sets عدد صحیح ۱ تا ۶؛ rest عدد صحیح ثانیه ۳۰ تا ۶۰۰؛ rir عدد صحیح ۰ تا ۵ باشد.",
@@ -310,9 +329,18 @@ def validate_workout_plan(payload: Any, profile: Dict[str, Any] | None = None) -
             muscles = exercise.get("muscle_groups")
             if not isinstance(muscles, list) or not muscles:
                 raise WorkoutFormatError(f"عضلات هدف حرکت «{name}» مشخص نشده‌اند.")
-            for muscle in muscles:
-                if str(muscle).lower() not in MUSCLE_GROUPS:
-                    raise WorkoutFormatError(f"گروه عضلانی نامعتبر در حرکت «{name}»: {muscle}")
+            canonical_muscles = [_canonical_muscle_group(muscle) for muscle in muscles]
+            invalid_muscles = [
+                original for original, canonical in zip(muscles, canonical_muscles)
+                if canonical not in MUSCLE_GROUPS
+            ]
+            if invalid_muscles:
+                raise WorkoutFormatError(
+                    f"گروه عضلانی نامعتبر در حرکت «{name}»: {invalid_muscles[0]}"
+                )
+            # Normalize known synonyms once so volume and coverage use canonical groups.
+            muscles = list(dict.fromkeys(canonical_muscles))
+            exercise["muscle_groups"] = muscles
             sets = _number(exercise.get("sets"), "ست", 1, 6)
             exercise["sets"] = sets
             exercise["reps"] = _validate_reps(exercise.get("reps"), name)
@@ -333,7 +361,7 @@ def validate_workout_plan(payload: Any, profile: Dict[str, Any] | None = None) -
                 )
 
             daily_working_sets += sets
-            normalized_muscles = {str(muscle).lower() for muscle in muscles}
+            normalized_muscles = set(muscles)
             for muscle in normalized_muscles:
                 weekly_sets[muscle] = weekly_sets.get(muscle, 0) + sets
 
@@ -344,7 +372,8 @@ def validate_workout_plan(payload: Any, profile: Dict[str, Any] | None = None) -
                 raise WorkoutFormatError(
                     f"عضله اصلی حرکت «{name}» مشخص نشده است؛ برای محاسبه حجم مستقیم باید دقیقاً یک primary_muscle ثبت شود."
                 )
-            primary_key = str(primary_muscle).strip().lower()
+            primary_key = _canonical_muscle_group(primary_muscle)
+            exercise["primary_muscle"] = primary_key
             if primary_key not in MUSCLE_GROUPS or primary_key not in normalized_muscles:
                 raise WorkoutFormatError(
                     f"عضله اصلی حرکت «{name}» باید یکی از عضلات معتبر همان حرکت باشد."
