@@ -5,7 +5,10 @@ from unittest.mock import patch
 
 from fitcoach import db as database
 from fitcoach.exercise_seed import seed_exercise_catalog
-from fitcoach.exercise_library import (\n    select_approved_exercises, build_catalog_prompt, bind_workout_to_catalog,\n    ExerciseCatalogError,\n)
+from fitcoach.exercise_library import (
+    select_approved_exercises, build_catalog_prompt, bind_workout_to_catalog,
+    ExerciseCatalogError,
+)
 
 
 class ApprovedExerciseLibraryTests(unittest.TestCase):
