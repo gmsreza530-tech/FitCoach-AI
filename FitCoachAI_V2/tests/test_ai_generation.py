@@ -81,6 +81,35 @@ class WorkoutJsonGenerationTests(unittest.TestCase):
 
     @patch("fitcoach.ai.search_knowledge", return_value=[])
     @patch("fitcoach.ai.Groq")
+    @patch("fitcoach.ai.search_knowledge", return_value=[])
+    @patch("fitcoach.ai.Groq")
+    def test_generation_contract_is_sent_before_model_creates_workout(self, groq_mock, _knowledge):
+        groq_mock.return_value.chat.completions.create.return_value = SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content='{"title":"ok"}'), finish_reason="stop")]
+        )
+        profile = {
+            "goal": "افزایش حجم", "experience": "beginner", "days": 4,
+            "training_weekdays": ["saturday", "monday", "wednesday", "friday"],
+            "safety_context": {"blocked_patterns": ["squat"], "requires_coach_review": True},
+        }
+        with patch.object(ai, "GROQ_API_KEY", "test-key"):
+            ai.ask(profile, "برنامه بساز", 123, output_format="workout_json")
+        system_text = "\\n".join(
+            message["content"] for message in groq_mock.return_value.chat.completions.create.call_args.kwargs["messages"]
+            if message["role"] == "system"
+        )
+        for required in (
+            "قرارداد اعتبارسنجی پیش از تولید",
+            "sets عدد صحیح ۱ تا ۶",
+            "rest عدد صحیح ثانیه ۳۰ تا ۶۰۰",
+            "rir عدد صحیح ۰ تا ۵",
+            "primary_muscle باید دقیقاً یک مقدار معتبر",
+            "الگوهای حرکتی ممنوع این ورزشکار: squat",
+            "weekly_schedule باید دقیقاً 4 جلسه",
+            "روزهای تقویمی مجاز دقیقاً این‌ها هستند",
+        ):
+            self.assertIn(required, system_text)
+
     def test_rate_limit_preserves_retry_after_hint(self, groq_mock, _knowledge):
         provider_error = RuntimeError("rate limited")
         provider_error.status_code = 429
