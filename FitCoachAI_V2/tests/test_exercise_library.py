@@ -5,7 +5,10 @@ from unittest.mock import patch
 
 from fitcoach import db as database
 from fitcoach.exercise_seed import seed_exercise_catalog
-from fitcoach.exercise_library import select_approved_exercises
+from fitcoach.exercise_library import (
+    select_approved_exercises, build_catalog_prompt, bind_workout_to_catalog,
+    ExerciseCatalogError,
+)
 
 
 class ApprovedExerciseLibraryTests(unittest.TestCase):
@@ -68,6 +71,51 @@ class ApprovedExerciseLibraryTests(unittest.TestCase):
         self.assertEqual(select_approved_exercises({
             "equipment": "some unknown setup", "experience": "beginner",
         }), [])
+
+    def _candidate(self):
+        return {
+            "id": 17, "name_fa": "پرس سینه دمبل", "name_en": "Dumbbell Bench Press",
+            "difficulty": "beginner", "movement_pattern": "horizontal_push",
+            "muscle_groups": ["chest", "triceps"], "primary_muscle": "chest",
+        }
+
+    def test_model_output_is_bound_to_catalog_metadata(self):
+        workout = {"weekly_schedule": [{"exercises": [{
+            "exercise_id": "17", "name": "حرکت ساختگی",
+            "movement_pattern": "hinge", "muscle_groups": ["back"],
+            "primary_muscle": "back", "skill_level": "advanced",
+            "sets": 3, "reps": "8-12", "rest": 120, "rir": 2, "note": "کنترل",
+        }]}]}
+        result = bind_workout_to_catalog(workout, [self._candidate()])
+        exercise = result["weekly_schedule"][0]["exercises"][0]
+        self.assertEqual(exercise["exercise_id"], 17)
+        self.assertEqual(exercise["name"], "پرس سینه دمبل")
+        self.assertEqual(exercise["movement_pattern"], "horizontal_push")
+        self.assertEqual(exercise["muscle_groups"], ["chest", "triceps"])
+        self.assertEqual(exercise["primary_muscle"], "chest")
+        self.assertEqual(exercise["skill_level"], "beginner")
+
+    def test_model_cannot_invent_or_select_unapproved_exercise_id(self):
+        workout = {"weekly_schedule": [{"exercises": [{"exercise_id": 999}]}]}
+        with self.assertRaises(ExerciseCatalogError):
+            bind_workout_to_catalog(workout, [self._candidate()])
+
+    def test_model_must_supply_catalog_id(self):
+        workout = {"weekly_schedule": [{"exercises": [{"name": "پرس سینه"}]}]}
+        with self.assertRaises(ExerciseCatalogError):
+            bind_workout_to_catalog(workout, [self._candidate()])
+
+    def test_duplicate_catalog_id_in_one_session_is_rejected(self):
+        workout = {"weekly_schedule": [{"exercises": [
+            {"exercise_id": 17}, {"exercise_id": 17},
+        ]}]}
+        with self.assertRaises(ExerciseCatalogError):
+            bind_workout_to_catalog(workout, [self._candidate()])
+
+    def test_catalog_prompt_contains_only_authorized_exercise_ids(self):
+        prompt = build_catalog_prompt([self._candidate()])
+        self.assertIn('"exercise_id":17', prompt)
+        self.assertIn("هیچ حرکت جدید", prompt)
 
 
 if __name__ == "__main__":
