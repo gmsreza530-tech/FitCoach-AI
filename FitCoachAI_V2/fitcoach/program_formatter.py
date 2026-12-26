@@ -197,6 +197,10 @@ def validate_workout_plan(payload: Any, profile: Dict[str, Any] | None = None) -
     warnings: List[str] = []
     weekly_sets: Dict[str, int] = {}
     weekly_primary_sets: Dict[str, int] = {}
+    # Fractional set estimates count a primary muscle as 1.0 and each
+    # declared secondary muscle as 0.5. This is an estimate, not a hard
+    # physiological truth; it is used only for cautious review warnings.
+    weekly_fractional_sets: Dict[str, float] = {}
 
     seen_days = set()
     for day_index, day in enumerate(days, start=1):
@@ -222,6 +226,7 @@ def validate_workout_plan(payload: Any, profile: Dict[str, Any] | None = None) -
         seen_names = set()
         day_patterns: List[str] = []
         daily_working_sets = 0
+        session_fractional_sets: Dict[str, float] = {}
         for ex_index, exercise in enumerate(exercises, start=1):
             if not isinstance(exercise, dict):
                 raise WorkoutFormatError(f"حرکت {ex_index} در {day_name} معتبر نیست.")
@@ -278,6 +283,10 @@ def validate_workout_plan(payload: Any, profile: Dict[str, Any] | None = None) -
                     f"عضله اصلی حرکت «{name}» باید یکی از عضلات معتبر همان حرکت باشد."
                 )
             weekly_primary_sets[primary_key] = weekly_primary_sets.get(primary_key, 0) + sets
+            for muscle in normalized_muscles:
+                contribution = float(sets) if muscle == primary_key else sets * 0.5
+                weekly_fractional_sets[muscle] = weekly_fractional_sets.get(muscle, 0.0) + contribution
+                session_fractional_sets[muscle] = session_fractional_sets.get(muscle, 0.0) + contribution
 
         if daily_working_sets > 40:
             raise WorkoutFormatError(
@@ -288,6 +297,17 @@ def validate_workout_plan(payload: Any, profile: Dict[str, Any] | None = None) -
             warnings.append(
                 f"حجم روز «{day_name}» برابر {daily_working_sets} ست کاری است؛ "
                 "مدت جلسه، کیفیت ست‌ها و ظرفیت ریکاوری باید توسط مربی بررسی شود."
+            )
+        concentrated_muscles = [
+            f"{muscle}: {volume:g} ست کسری"
+            for muscle, volume in session_fractional_sets.items()
+            if volume > 11
+        ]
+        if concentrated_muscles:
+            warnings.append(
+                f"در جلسه «{day_name}» حجم یک‌جلسه‌ای بعضی عضلات از حدود ۱۱ ست کسری بیشتر است ("
+                + "، ".join(concentrated_muscles)
+                + "). این عدد سقف قطعی نیست؛ بازده افزایشی ممکن است کاهش یابد و توزیع حجم در هفته باید بررسی شود."
             )
 
         focus_is_push = "push" in focus or "فشار" in focus
@@ -325,6 +345,23 @@ def validate_workout_plan(payload: Any, profile: Dict[str, Any] | None = None) -
             raise WorkoutFormatError(
                 "پوشش هفتگی عضلات اصلی ناقص است؛ این گروه‌ها در برنامه دیده نمی‌شوند: "
                 + ", ".join(missing_muscles)
+            )
+
+    goal_text = str(profile.get("goal") or data.get("goal") or "").casefold()
+    hypertrophy_goal = any(token in goal_text for token in (
+        "حجم", "عضله سازی", "عضله‌سازی", "افزایش عضله", "hypertrophy", "muscle gain"
+    ))
+    if hypertrophy_goal and not safety_context.get("requires_coach_review"):
+        below_reference = [
+            f"{muscle}: {volume:g} ست کسری"
+            for muscle, volume in weekly_fractional_sets.items()
+            if 0 < volume < 10
+        ]
+        if below_reference:
+            warnings.append(
+                "حجم هفتگی تخمینی بعضی عضلات هدف کمتر از مرجع عمومی حدود ۱۰ ست است ("
+                + "، ".join(below_reference)
+                + "). این مرجع نسخه ثابت برای همه نیست؛ سطح، پاسخ فردی، سابقه تمرین و ریکاوری باید لحاظ شود."
             )
 
     high_volume = [
