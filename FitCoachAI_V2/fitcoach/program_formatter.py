@@ -6,6 +6,7 @@ import logging
 import re
 import unicodedata
 from typing import Any, Dict, List
+from fitcoach.training_schedule import audit_calendar_recovery, canonical_weekday, validate_session_weekdays, WEEKDAY_FA
 
 logger = logging.getLogger(__name__)
 
@@ -196,6 +197,11 @@ def validate_workout_plan(payload: Any, profile: Dict[str, Any] | None = None) -
         raise WorkoutFormatError(
             f"تعداد جلسات برنامه ({len(days)}) با پروفایل ورزشکار ({expected_days}) یکسان نیست."
         )
+
+    try:
+        validate_session_weekdays(profile, days)
+    except (TypeError, ValueError) as exc:
+        raise WorkoutFormatError(str(exc)) from exc
 
     beginner = _is_beginner(profile)
     warnings: List[str] = []
@@ -402,6 +408,7 @@ def validate_workout_plan(payload: Any, profile: Dict[str, Any] | None = None) -
     for item in safety.get("data_quality_warnings") or []:
         warnings.append("کیفیت داده: " + str(item)[:220])
 
+    warnings.extend(audit_calendar_recovery(profile, days))
     return list(dict.fromkeys(warnings))
 
 
@@ -475,8 +482,10 @@ def format_workout_plan(payload: Any, profile: Dict[str, Any] | None = None) -> 
     for index, day in enumerate(days, start=1):
         day_name = _clean(day.get("day") or f"روز {index}", "نام روز", max_length=80)
         focus = _clean(day.get("focus"), "تمرکز روز", required=False, max_length=140)
+        weekday = canonical_weekday(day.get("weekday"))
+        calendar_label = f" | {WEEKDAY_FA[weekday]}" if weekday else ""
         exercises = day["exercises"]
-        lines.extend(["", "━━━━━━━━━━━━", f"📅 {day_name}" + (f" | {focus}" if focus else "")])
+        lines.extend(["", "━━━━━━━━━━━━", f"📅 {day_name}" + (f" | {focus}" if focus else "") + calendar_label])
         for ex_index, exercise in enumerate(exercises, start=1):
             ex_name = _clean(exercise.get("name"), "نام حرکت", max_length=120)
             sets = _clean(exercise.get("sets"), "ست", max_length=30).translate(str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹"))

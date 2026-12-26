@@ -227,6 +227,34 @@ class WorkoutQualityTests(unittest.TestCase):
         warnings = validate_workout_plan(make_plan())
         self.assertFalse(any("استراحت کمتر از ۹۰ ثانیه" in item for item in warnings))
 
+    def test_calendar_weekdays_must_match_athlete_profile(self):
+        plan = make_plan()
+        plan["weekly_schedule"][0]["weekday"] = "شنبه"
+        profile = {"days": 1, "training_weekdays": ["saturday"]}
+        self.assertIsInstance(validate_workout_plan(plan, profile), list)
+        with self.assertRaisesRegex(WorkoutFormatError, "مطابقت ندارند"):
+            validate_workout_plan(plan, {"days": 1, "training_weekdays": ["monday"]})
+
+    def test_adjacent_calendar_sessions_with_muscle_overlap_warn_coach(self):
+        from copy import deepcopy
+        plan = make_plan()
+        first = plan["weekly_schedule"][0]
+        first["weekday"] = "شنبه"
+        second = deepcopy(first)
+        second["day"] = "روز دوم"
+        second["weekday"] = "یکشنبه"
+        plan["weekly_schedule"] = [first, second]
+        warnings = validate_workout_plan(
+            plan, {"days": 2, "training_weekdays": ["saturday", "sunday"]}
+        )
+        recovery_warnings = [item for item in warnings if "دو روز تقویمی متوالی" in item]
+        self.assertTrue(recovery_warnings)
+        self.assertTrue(any("chest" in item for item in recovery_warnings))
+
+    def test_legacy_profile_does_not_infer_calendar_recovery(self):
+        warnings = validate_workout_plan(make_plan(), {"days": 1})
+        self.assertFalse(any("تقویمی" in item for item in warnings))
+
 
 
 if __name__ == "__main__":

@@ -47,10 +47,15 @@ class DatabaseBackendTests(unittest.TestCase):
         database.save_profile(uid, {
             "name": "Test", "age": 25, "sex": "—", "height": 180,
             "weight": 80, "goal": "strength", "experience": "beginner",
-            "equipment": "gym", "days": 3, "recovery": "good",
-            "limitations": "none", "medication": "none", "notes": "",
+            "equipment": "gym", "days": 3,
+            "training_weekdays": ["saturday", "monday", "wednesday"],
+            "recovery": "good", "limitations": "none", "medication": "none", "notes": "",
         })
         self.assertEqual(database.profile(uid)["weight"], 80)
+        self.assertEqual(
+            database.profile(uid)["training_weekdays"],
+            ["saturday", "monday", "wednesday"],
+        )
 
         database.start_conversation(uid)
         self.assertTrue(database.is_conversation_active(uid))

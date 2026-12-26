@@ -64,6 +64,7 @@ def _profile_to_text(profile: Optional[Dict[str, Any]]) -> str:
         "experience": "سطح و سابقه تمرین",
         "equipment": "تجهیزات",
         "days": "جلسات تمرین در هفته",
+        "training_weekdays": "روزهای تقویمی تمرین",
         "recovery": "خواب و ریکاوری",
         "limitations": "آسیب‌ها و محدودیت‌ها",
         "medication": "دارو",
@@ -82,7 +83,7 @@ def _profile_to_text(profile: Optional[Dict[str, Any]]) -> str:
     lines = []
     ordered_keys = [
         "name", "age", "sex", "height", "weight", "goal", "experience",
-        "equipment", "days", "recovery", "limitations", "medication",
+        "equipment", "days", "training_weekdays", "recovery", "limitations", "medication",
         "safety_context", "visual_assessment", "training_history", "notes",
     ]
     for key in ordered_keys:
@@ -261,8 +262,22 @@ def ask(
         # Pass the complete profile as source-of-truth and make the session
         # count an explicit, machine-checkable constraint before generation.
         from fitcoach.program_formatter import _profile_days
+        from fitcoach.training_schedule import parse_training_weekdays, WEEKDAY_FA
 
         expected_days = _profile_days(profile)
+        try:
+            declared_weekdays = parse_training_weekdays(
+                profile.get("training_weekdays"), expected_days
+            )
+        except (TypeError, ValueError):
+            declared_weekdays = None
+        calendar_rule = (
+            "تقویم قطعی جلسات: " + "، ".join(WEEKDAY_FA[d] for d in declared_weekdays)
+            + ". در هر عضو weekly_schedule فیلد weekday را دقیقاً با یکی از همین روزها پر کن؛ "
+            "هر روز دقیقاً یک‌بار استفاده شود و هیچ روز دیگری اضافه یا حدس زده نشود. "
+            if declared_weekdays
+            else "روزهای تقویمی تمرین ثبت نشده‌اند؛ weekday نساز و فاصله ریکاوری تقویمی را حدس نزن. "
+        )
         session_rule = (
             f"قانون قطعی تعداد جلسات: این ورزشکار دقیقاً {expected_days} جلسه تمرین در هفته دارد. "
             f"آرایه weekly_schedule باید دقیقاً {expected_days} عضو داشته باشد؛ نه بیشتر و نه کمتر. "
@@ -289,6 +304,7 @@ def ask(
                 "ثبت یک وعده غذایی یا چند وعده ثبت‌شده را مجموع دریافت روزانه فرض نکن. اگر داده وزن بدن/روند وزن وجود ندارد، کالری هدف قطعی نساز. "
                 "چک‌این‌های اخیر را برای تعدیل محافظه‌کارانه حجم و شدت در نظر بگیر و از یک مقدار منفرد نتیجه قطعی نگیر. "
                 + session_rule
+                + calendar_rule
                 + "خروجی فقط یک شیء JSON معتبر و بدون Markdown باشد. "
                 "هیچ متن قبل یا بعد JSON ننویس. ساختار دقیق: "
                 '{"title":"عنوان","goal":"هدف","warmup":"گرم‌کردن",'
