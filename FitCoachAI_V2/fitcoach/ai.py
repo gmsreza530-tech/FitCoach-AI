@@ -288,6 +288,8 @@ def ask(
             "تعداد جلسات هفتگی در پروفایل معتبر نیست؛ تعداد جلسه را حدس نزن و به‌جای ساخت برنامه، "
             "یک سؤال کوتاه برای مشخص‌شدن تعداد جلسات بپرس. "
         )
+        from fitcoach.program_formatter import build_workout_generation_contract
+        generation_contract = build_workout_generation_contract(profile)
         safety_context = profile.get("safety_context") or {}
         workout_response_format = _workout_response_format(GROQ_MODEL)
         messages.append({
@@ -337,7 +339,8 @@ def ask(
                 "sets، rest و RIR باید عدد صحیح باشند؛ rest بر حسب ثانیه و RIR بین صفر تا پنج باشد. "
                 "برای هر حرکت نام، الگوی حرکتی، عضلات هدف، سطح مهارت، ست، تکرار و استراحت الزامی است. "
                 "اطلاعات ناموجود را جعل نکن؛ مقدار نامشخص را توضیح بده. "
-                "محدودیت‌های پزشکی را رعایت کن و در صورت ابهام، برنامه پرخطر نساز."
+                "محدودیت‌های پزشکی را رعایت کن و در صورت ابهام، برنامه پرخطر نساز. "
+                "\\n\\nقرارداد اعتبارسنجی پیش از تولید (الزام‌آور):\\n" + generation_contract
             ),
         })
     messages.extend(_normalize_history(history))
