@@ -502,7 +502,11 @@ def save_profile(uid, d):
         old = c.execute(
             "SELECT telegram_id FROM athletes WHERE telegram_id=?", (uid,)
         ).fetchone()
-        vals = [d.get(k) for k in fields]
+        vals = [
+            json.dumps(d.get(k), ensure_ascii=False) if k == "training_weekdays" and isinstance(d.get(k), (list, tuple))
+            else d.get(k)
+            for k in fields
+        ]
         if old:
             c.execute(
                 "UPDATE athletes SET "
