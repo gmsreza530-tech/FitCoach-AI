@@ -72,6 +72,34 @@ def parse_training_weekdays(value: Any, expected_sessions: int | None = None) ->
     return [day for day in WEEKDAYS if day in selected]
 
 
+def canonical_weekday(value: Any) -> str | None:
+    label = _normalize_label(value)
+    return _ALIASES.get(label) or _ALIASES.get(label.replace(" ", ""))
+
+
+def validate_session_weekdays(profile: dict, sessions: list[dict]) -> list[str] | None:
+    """Require each generated session to map one-to-one to the athlete's declared days."""
+    raw_weekdays = profile.get("training_weekdays")
+    if raw_weekdays in (None, "", []):
+        return None
+    expected = parse_training_weekdays(raw_weekdays, int(profile["days"]) if profile.get("days") not in (None, "") else None)
+    if not expected:
+        return None
+    if len(sessions) != len(expected):
+        raise ValueError("تعداد جلسات برنامه با روزهای تمرین ثبت‌شده در پروفایل یکسان نیست.")
+    actual = []
+    for session in sessions:
+        weekday = canonical_weekday(session.get("weekday"))
+        if weekday is None:
+            raise ValueError("برای هر جلسه باید weekday معتبر و مطابق برنامه هفتگی ثبت شود.")
+        if weekday in actual:
+            raise ValueError(f"روز تقویمی {WEEKDAY_FA[weekday]} در برنامه تکراری است.")
+        actual.append(weekday)
+    if set(actual) != set(expected):
+        raise ValueError("روزهای تقویمی برنامه با روزهای تمرین ثبت‌شده در پروفایل مطابقت ندارند.")
+    return actual
+
+
 def audit_calendar_recovery(profile: dict, sessions: list[dict]) -> list[str]:
     """Warn when the same muscle is programmed on adjacent calendar days.
 
@@ -81,13 +109,10 @@ def audit_calendar_recovery(profile: dict, sessions: list[dict]) -> list[str]:
     raw_weekdays = profile.get("training_weekdays")
     if raw_weekdays in (None, "", []):
         return []
-    expected = None
     try:
-        if profile.get("days") not in (None, ""):
-            expected = int(profile["days"])
-        weekdays = parse_training_weekdays(raw_weekdays, expected)
+        weekdays = validate_session_weekdays(profile, sessions)
     except (TypeError, ValueError):
-        return ["روزهای تمرین در پروفایل معتبر نیست؛ فاصله ریکاوری تقویمی قابل ارزیابی نیست."]
+        return ["روزهای تقویمی برنامه با پروفایل معتبر نیست؛ فاصله ریکاوری تقویمی قابل ارزیابی نیست."]
     if not weekdays:
         return []
     if len(sessions) != len(weekdays):
@@ -96,7 +121,7 @@ def audit_calendar_recovery(profile: dict, sessions: list[dict]) -> list[str]:
     seen = set()
     for session in sessions:
         weekday = session.get("weekday")
-        canonical = _ALIASES.get(_normalize_label(weekday)) or _ALIASES.get(_normalize_label(weekday).replace(" ", ""))
+        canonical = canonical_weekday(weekday)
         if canonical is None or canonical in seen:
             return ["روز تقویمی هر جلسه مشخص یا یکتا نیست؛ فاصله ریکاوری تقویمی قابل ارزیابی نیست."]
         seen.add(canonical)
