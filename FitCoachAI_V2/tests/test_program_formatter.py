@@ -101,6 +101,19 @@ class WorkoutFormatterTests(unittest.TestCase):
         with self.assertRaisesRegex(WorkoutFormatError, "عضله اصلی"):
             validate_workout_plan(payload)
 
+    def test_normalizes_common_anatomical_muscle_aliases(self):
+        from copy import deepcopy
+        from fitcoach.program_formatter import validate_workout_plan
+        payload = deepcopy(VALID)
+        exercise = payload["weekly_schedule"][0]["exercises"][0]
+        exercise["name"] = "هایپر‌اکستنشِن (Hyperextensions)"
+        exercise["movement_pattern"] = "hinge"
+        exercise["muscle_groups"] = ["lower back"]
+        exercise["primary_muscle"] = "lower back"
+        validate_workout_plan(payload)
+        self.assertEqual(exercise["muscle_groups"], ["back"])
+        self.assertEqual(exercise["primary_muscle"], "back")
+
     def test_rejects_primary_muscle_outside_exercise_muscles(self):
         from copy import deepcopy
         from fitcoach.program_formatter import validate_workout_plan

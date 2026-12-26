@@ -102,6 +102,7 @@ class WorkoutJsonGenerationTests(unittest.TestCase):
             "rest عدد صحیح ثانیه ۳۰ تا ۶۰۰",
             "rir عدد صحیح ۰ تا ۵",
             "primary_muscle باید دقیقاً یک مقدار معتبر",
+            "برای همه بخش‌های پشت فقط back بنویس",
             "الگوهای حرکتی ممنوع این ورزشکار: squat",
             "weekly_schedule باید دقیقاً 4 جلسه",
             "روزهای تقویمی مجاز دقیقاً این‌ها هستند",
