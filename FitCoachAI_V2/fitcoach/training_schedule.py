@@ -65,10 +65,18 @@ def parse_training_weekdays(value: Any, expected_sessions: int | None = None) ->
         selected.append(canonical)
     if not 1 <= len(selected) <= 7:
         raise ValueError("تعداد روزهای تمرین باید بین ۱ تا ۷ باشد.")
-    if expected_sessions is not None and len(selected) != int(expected_sessions):
-        raise ValueError(
-            f"باید دقیقاً {expected_sessions} روز انتخاب کنی؛ {len(selected)} روز وارد شده است."
+    if expected_sessions is not None:
+        normalized_count = str(expected_sessions).translate(
+            str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
         )
+        try:
+            expected_count = int(normalized_count)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("تعداد جلسات پروفایل معتبر نیست.") from exc
+        if len(selected) != expected_count:
+            raise ValueError(
+                f"باید دقیقاً {expected_count} روز انتخاب کنی؛ {len(selected)} روز وارد شده است."
+            )
     return [day for day in WEEKDAYS if day in selected]
 
 
@@ -83,8 +91,6 @@ def validate_session_weekdays(profile: dict, sessions: list[dict]) -> list[str] 
     if raw_weekdays in (None, "", []):
         return None
     expected_sessions = profile.get("days")
-    if expected_sessions not in (None, ""):
-        expected_sessions = int(str(expected_sessions).translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")))
     expected = parse_training_weekdays(raw_weekdays, expected_sessions)
     if not expected:
         return None
@@ -92,6 +98,8 @@ def validate_session_weekdays(profile: dict, sessions: list[dict]) -> list[str] 
         raise ValueError("تعداد جلسات برنامه با روزهای تمرین ثبت‌شده در پروفایل یکسان نیست.")
     actual = []
     for session in sessions:
+        if not isinstance(session, dict):
+            raise ValueError("ساختار یکی از جلسات برنامه معتبر نیست.")
         weekday = canonical_weekday(session.get("weekday"))
         if weekday is None:
             raise ValueError("برای هر جلسه باید weekday معتبر و مطابق برنامه هفتگی ثبت شود.")
