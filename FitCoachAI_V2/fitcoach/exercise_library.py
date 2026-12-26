@@ -148,9 +148,9 @@ def build_catalog_prompt(candidates: list[dict[str, Any]]) -> str:
             "skill_level": item["difficulty"] if item["difficulty"] != "all" else "beginner",
         })
     return (
-        "فهرست مجاز حرکات این درخواست (تنها منبع مجاز انتخاب حرکت):\\n"
+        "فهرست مجاز حرکات این درخواست (تنها منبع مجاز انتخاب حرکت):\n"
         + json.dumps(compact, ensure_ascii=False, separators=(",", ":"))
-        + "\\nقواعد قطعی: برای هر حرکت دقیقاً exercise_id را از فهرست بالا انتخاب کن. "
+        + "\nقواعد قطعی: برای هر حرکت دقیقاً exercise_id را از فهرست بالا انتخاب کن. "
         "هیچ حرکت جدید، نام مستعار، شناسه ساختگی یا حرکت خارج از فهرست نساز. "
         "name، movement_pattern، muscle_groups، primary_muscle و skill_level را عیناً "
         "از همان رکورد بردار. اگر برای تکمیل ایمن برنامه گزینه کافی نیست، برنامه ناقص یا "
