@@ -308,7 +308,7 @@ def ask(
                 + "خروجی فقط یک شیء JSON معتبر و بدون Markdown باشد. "
                 "هیچ متن قبل یا بعد JSON ننویس. ساختار دقیق: "
                 '{"title":"عنوان","goal":"هدف","warmup":"گرم‌کردن",'
-                '"weekly_schedule":[{"day":"روز اول","weekday":"شنبه","focus":"Push یا Pull یا Legs یا Full Body",'
+                '"weekly_schedule":[{"day":"روز اول","focus":"Push یا Pull یا Legs یا Full Body",'
                 '"exercises":[{"name":"نام حرکت","movement_pattern":"horizontal_push",'
                 '"muscle_groups":["chest"],"primary_muscle":"chest","skill_level":"beginner",'
                 '"sets":3,"reps":"۸ تا ۱۲","rest":90,'
