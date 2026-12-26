@@ -315,6 +315,20 @@ def init():
       FOREIGN KEY(exercise_id) REFERENCES exercises(id) ON DELETE CASCADE
     );
 
+    -- Append-only audit trail for explicit exercise catalog review decisions.
+    CREATE TABLE IF NOT EXISTS exercise_review_events(
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      exercise_id INTEGER NOT NULL,
+      reviewer_id BIGINT NOT NULL,
+      decision TEXT NOT NULL CHECK(decision IN ('approved','archived')),
+      note TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      FOREIGN KEY(exercise_id) REFERENCES exercises(id) ON DELETE RESTRICT
+    );
+    CREATE INDEX IF NOT EXISTS idx_exercise_review_events_exercise
+      ON exercise_review_events(exercise_id, id);
+
+
     CREATE INDEX IF NOT EXISTS idx_exercises_status_pattern
       ON exercises(status, movement_pattern);
     CREATE INDEX IF NOT EXISTS idx_exercise_media_exercise_review
