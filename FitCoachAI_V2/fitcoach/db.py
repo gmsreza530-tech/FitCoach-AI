@@ -78,7 +78,7 @@ def init():
     CREATE TABLE IF NOT EXISTS athletes(
       telegram_id INTEGER PRIMARY KEY, name TEXT, age INTEGER, sex TEXT,
       height REAL, weight REAL, goal TEXT, experience TEXT, equipment TEXT,
-      days INTEGER, recovery TEXT, limitations TEXT, medication TEXT, notes TEXT,
+      days INTEGER, training_weekdays TEXT, recovery TEXT, limitations TEXT, medication TEXT, notes TEXT,
       created_at TEXT, updated_at TEXT
     );
 
@@ -360,6 +360,18 @@ def init():
         for statement in schema.split(";"):
             if statement.strip():
                 connection.execute(statement)
+        athlete_columns = (
+            {row["name"] for row in connection.execute("PRAGMA table_info(athletes)").fetchall()}
+            if not _is_postgres()
+            else {
+                row["column_name"] for row in connection.execute(
+                    "SELECT column_name FROM information_schema.columns "
+                    "WHERE table_name='athletes'"
+                ).fetchall()
+            }
+        )
+        if "training_weekdays" not in athlete_columns:
+            connection.execute("ALTER TABLE athletes ADD COLUMN training_weekdays TEXT")
         connection.execute(
             """
             INSERT INTO accounts
@@ -484,7 +496,7 @@ def wallet_history(uid, limit=10):
 def save_profile(uid, d):
     fields = [
         "name", "age", "sex", "height", "weight", "goal", "experience",
-        "equipment", "days", "recovery", "limitations", "medication", "notes",
+        "equipment", "days", "training_weekdays", "recovery", "limitations", "medication", "notes",
     ]
     with db() as c:
         old = c.execute(
@@ -503,7 +515,7 @@ def save_profile(uid, d):
                 "INSERT INTO athletes(telegram_id,"
                 + ",".join(fields)
                 + ",created_at,updated_at) VALUES("
-                + ",".join("?" for _ in range(16))
+                + ",".join("?" for _ in range(len(fields) + 1 + 2))
                 + ")",
                 [uid] + vals + [now(), now()],
             )
@@ -514,7 +526,14 @@ def profile(uid):
         row = c.execute(
             "SELECT * FROM athletes WHERE telegram_id=?", (uid,)
         ).fetchone()
-        return dict(row) if row else None
+        if not row:
+            return None
+        result = dict(row)
+        try:
+            result["training_weekdays"] = json.loads(result.get("training_weekdays") or "null")
+        except (TypeError, ValueError):
+            result["training_weekdays"] = None
+        return result
 
 
 def get_pain_status(uid):
