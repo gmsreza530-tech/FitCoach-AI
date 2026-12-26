@@ -170,6 +170,45 @@ class WorkoutQualityTests(unittest.TestCase):
             validate_workout_plan(plan)
 
 
+    def test_hypertrophy_goal_reports_low_fractional_weekly_volume(self):
+        plan = make_plan()
+        plan["goal"] = "افزایش حجم"
+        warnings = validate_workout_plan(plan, {"goal": "افزایش حجم"})
+        volume_warnings = [item for item in warnings if "مرجع عمومی حدود ۱۰ ست" in item]
+        self.assertTrue(volume_warnings)
+        # Chest: 3 direct press sets + 2 direct fly sets = 5 fractional sets.
+        self.assertIn("chest: 5 ست کسری", volume_warnings[0])
+        # Triceps receive 0.5 credit for secondary involvement plus direct sets.
+        self.assertIn("triceps: 4.5 ست کسری", volume_warnings[0])
+
+    def test_strength_goal_does_not_apply_hypertrophy_volume_reference(self):
+        warnings = validate_workout_plan(make_plan(), {"goal": "افزایش قدرت"})
+        self.assertFalse(any("مرجع عمومی حدود ۱۰ ست" in item for item in warnings))
+
+    def test_high_per_session_fractional_volume_is_a_warning_not_a_hard_failure(self):
+        plan = make_plan()
+        plan["goal"] = "افزایش حجم"
+        exercises = plan["weekly_schedule"][0]["exercises"]
+        exercises[0]["sets"] = 6
+        exercises[2]["sets"] = 6
+        exercises.append({
+            "name": "پرس سینه دستگاه دست جمع",
+            "movement_pattern": "horizontal_push",
+            "muscle_groups": ["chest", "triceps"],
+            "primary_muscle": "chest",
+            "skill_level": "beginner",
+            "sets": 6,
+            "reps": "۸ تا ۱۲",
+            "rest": 120,
+            "rir": 2,
+            "note": "کنترل حرکت",
+        })
+        warnings = validate_workout_plan(plan, {"goal": "افزایش حجم"})
+        session_warnings = [item for item in warnings if "حجم یک‌جلسه‌ای" in item]
+        self.assertTrue(session_warnings)
+        self.assertIn("chest: 18 ست کسری", session_warnings[0])
+
+
 
 if __name__ == "__main__":
     unittest.main()
