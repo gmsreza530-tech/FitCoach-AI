@@ -19,10 +19,11 @@ from fitcoach.excel_import import import_excel
 from fitcoach.video_analysis import analyze_video
 from fitcoach.coach_engine import analyze_training_safety, evaluate_double_progression, format_progression_feedback
 from fitcoach.pain_followup import normalize_pain_choice, parse_pain_callback_data
+from fitcoach.training_schedule import parse_training_weekdays, WEEKDAY_FA
 
 class Form(StatesGroup):
     name=State(); age=State(); sex=State(); height=State(); weight=State()
-    goal=State(); experience=State(); equipment=State(); days=State()
+    goal=State(); experience=State(); equipment=State(); days=State(); weekdays=State()
     recovery=State(); limitations=State(); medication=State(); notes=State()
 class ProgressForm(StatesGroup): entry=State()
 class QuestionForm(StatesGroup): question=State()
@@ -240,7 +241,23 @@ async def main():
     async def f9(m: Message, state: FSMContext):
         try: n=int(m.text); assert 1<=n<=7
         except: return await m.answer("عدد ۱ تا ۷ وارد کن.")
-        await state.update_data(days=n); await state.set_state(Form.recovery); await m.answer("وضعیت خواب و ریکاوری؟ (مثلاً ۷ ساعت خواب، استرس متوسط)")
+        await state.update_data(days=n)
+        await state.set_state(Form.weekdays)
+        await m.answer(
+            f"معمولاً کدام روزهای هفته تمرین می‌کنی؟ دقیقاً {n} روز را با کاما جدا کن. "
+            "مثال: شنبه، دوشنبه، چهارشنبه. اگر برنامه روز مشخصی ندارد بنویس: نامشخص"
+        )
+
+    @dp.message(Form.weekdays)
+    async def f9_weekdays(m: Message, state: FSMContext):
+        data = await state.get_data()
+        try:
+            weekdays = parse_training_weekdays(m.text or "", int(data.get("days")))
+        except (TypeError, ValueError) as exc:
+            return await m.answer(str(exc) + " دوباره وارد کن.")
+        await state.update_data(training_weekdays=weekdays)
+        await state.set_state(Form.recovery)
+        await m.answer("وضعیت خواب و ریکاوری؟ (مثلاً ۷ ساعت خواب، استرس متوسط)")
     @dp.message(Form.recovery)
     async def f10(m: Message, state: FSMContext): await state.update_data(recovery=(m.text or "")[:250]); await state.set_state(Form.limitations); await m.answer("تمام آسیب‌ها، بیماری‌ها یا محدودیت‌های پزشکی را با کاما جدا کن. اگر نداری بنویس: خیر")
     @dp.message(Form.limitations)
@@ -294,7 +311,10 @@ async def main():
         p=profile(m.from_user.id)
         if not p: return await m.answer("ابتدا پروفایل را تکمیل کن.")
         keys=[("نام","name"),("سن","age"),("قد","height"),("وزن","weight"),("هدف","goal"),("سابقه","experience"),("تجهیزات","equipment"),("جلسات","days"),("ریکاوری","recovery"),("محدودیت‌ها","limitations"),("دارو","medication"),("توضیحات","notes")]
-        await m.answer("👤 پروفایل:\n"+"\n".join(f"{a}: {p.get(b) or '—'}" for a,b in keys))
+        lines = [f"{a}: {p.get(b) or '—'}" for a,b in keys]
+        weekdays = p.get("training_weekdays")
+        lines.insert(8, "روزهای تمرین: " + ("، ".join(WEEKDAY_FA[d] for d in weekdays if d in WEEKDAY_FA) if weekdays else "ثبت نشده"))
+        await m.answer("👤 پروفایل:\n"+"\n".join(lines))
 
     async def generate(m,kind,question,state=None):
         p=profile(m.from_user.id)
