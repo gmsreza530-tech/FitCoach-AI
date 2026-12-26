@@ -81,8 +81,6 @@ class WorkoutJsonGenerationTests(unittest.TestCase):
 
     @patch("fitcoach.ai.search_knowledge", return_value=[])
     @patch("fitcoach.ai.Groq")
-    @patch("fitcoach.ai.search_knowledge", return_value=[])
-    @patch("fitcoach.ai.Groq")
     def test_generation_contract_is_sent_before_model_creates_workout(self, groq_mock, _knowledge):
         groq_mock.return_value.chat.completions.create.return_value = SimpleNamespace(
             choices=[SimpleNamespace(message=SimpleNamespace(content='{"title":"ok"}'), finish_reason="stop")]
@@ -110,6 +108,8 @@ class WorkoutJsonGenerationTests(unittest.TestCase):
         ):
             self.assertIn(required, system_text)
 
+    @patch("fitcoach.ai.search_knowledge", return_value=[])
+    @patch("fitcoach.ai.Groq")
     def test_rate_limit_preserves_retry_after_hint(self, groq_mock, _knowledge):
         provider_error = RuntimeError("rate limited")
         provider_error.status_code = 429
