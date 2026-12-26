@@ -766,7 +766,7 @@ async def main():
                 validate_workout_plan(revised_structured, p)
                 revised = format_workout_plan(revised_structured, p)
                 break
-            except WorkoutFormatError as exc:
+            except (WorkoutFormatError, ExerciseCatalogError) as exc:
                 validation_error = str(exc)
             except Exception as exc:
                 print(f"Pain-based workout revision provider failure: {type(exc).__name__}: {exc}")
