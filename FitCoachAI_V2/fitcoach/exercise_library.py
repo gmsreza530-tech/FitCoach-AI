@@ -84,8 +84,8 @@ def select_approved_exercises(profile: dict[str, Any], limit: int = 80) -> list[
             LEFT JOIN exercise_muscles em ON em.exercise_id=e.id
             LEFT JOIN muscles m ON m.id=em.muscle_id
             LEFT JOIN exercise_instructions ei
-              ON ei.exercise_id=e.id AND ei.language="fa" AND ei.step_number=1
-            WHERE e.status="approved" AND ee.requirement="required"
+              ON ei.exercise_id=e.id AND ei.language='fa' AND ei.step_number=1
+            WHERE e.status='approved' AND ee.requirement='required'
             ORDER BY e.id, eq.slug, em.role, m.slug
         """).fetchall()
     grouped: dict[int, dict[str, Any]] = {}
