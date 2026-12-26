@@ -13,11 +13,10 @@ _MUSCLE_GROUPS = {
     "chest": "chest", "lats": "back", "upper_back": "back",
     "rear_delts": "shoulders", "front_delts": "shoulders",
     "side_delts": "shoulders", "triceps": "triceps",
-    "biceps": "biceps", "forearms": "biceps", "quadriceps": "quadriceps",
+    "biceps": "biceps", "quadriceps": "quadriceps",
     "hamstrings": "hamstrings", "glutes": "glutes", "calves": "calves",
     "erectors": "back", "abs": "core", "obliques": "core",
-    "adductors": "quadriceps", "abductors": "glutes", "traps": "back",
-    "full_body": "core",
+    "abductors": "glutes", "traps": "back",
 }
 
 _EQUIPMENT_TERMS = {
@@ -102,7 +101,7 @@ def select_approved_exercises(profile: dict[str, Any], limit: int = 80) -> list[
         if row["muscle_slug"]:
             item["muscles"].append({
                 "slug": row["muscle_slug"],
-                "group": _MUSCLE_GROUPS.get(row["muscle_slug"], "core"),
+                "group": _MUSCLE_GROUPS.get(row["muscle_slug"]),
                 "role": row["muscle_role"] or "secondary",
             })
     selected = []
@@ -116,11 +115,13 @@ def select_approved_exercises(profile: dict[str, Any], limit: int = 80) -> list[
             continue
         if difficulty != "all" and level_rank[difficulty] > level_rank[level]:
             continue
-        primary = next((m for m in item["muscles"] if m["role"] == "primary"), None)
+        primary = next((m for m in item["muscles"] if m["role"] == "primary" and m["group"]), None)
         if not primary:
             continue
         item["primary_muscle"] = primary["group"]
-        item["muscle_groups"] = list(dict.fromkeys(m["group"] for m in item["muscles"]))
+        item["muscle_groups"] = list(dict.fromkeys(
+            m["group"] for m in item["muscles"] if m["group"]
+        ))
         item["equipment"] = sorted(item["equipment"])
         selected.append(item)
         if len(selected) >= limit:
