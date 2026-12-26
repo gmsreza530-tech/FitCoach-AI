@@ -19,6 +19,10 @@ MUSCLE_GROUPS = {
 }
 PUSH_PATTERNS = {"horizontal_push", "vertical_push"}
 PULL_PATTERNS = {"horizontal_pull", "vertical_pull"}
+MULTI_JOINT_PATTERNS = {
+    "horizontal_push", "vertical_push", "horizontal_pull", "vertical_pull",
+    "squat", "hinge", "lunge", "carry", "power",
+}
 EXERCISE_NAME_FIXES = {
     "پرس دمبل زیر سینه": "پرس زیرسینه دمبل",
     "پرس پا (Leg Extension)": "جلوپا دستگاه (Leg Extension)",
@@ -227,6 +231,7 @@ def validate_workout_plan(payload: Any, profile: Dict[str, Any] | None = None) -
         day_patterns: List[str] = []
         daily_working_sets = 0
         session_fractional_sets: Dict[str, float] = {}
+        short_rest_multi_joint: List[str] = []
         for ex_index, exercise in enumerate(exercises, start=1):
             if not isinstance(exercise, dict):
                 raise WorkoutFormatError(f"حرکت {ex_index} در {day_name} معتبر نیست.")
@@ -253,6 +258,8 @@ def validate_workout_plan(payload: Any, profile: Dict[str, Any] | None = None) -
             exercise["reps"] = _validate_reps(exercise.get("reps"), name)
             rest = _number(exercise.get("rest"), "استراحت (ثانیه)", 30, 600)
             exercise["rest"] = rest
+            if pattern in MULTI_JOINT_PATTERNS and rest < 90:
+                short_rest_multi_joint.append(f"{name} ({rest} ثانیه)")
             if exercise.get("rir") in (None, ""):
                 raise WorkoutFormatError(f"RIR حرکت «{name}» مشخص نشده است؛ برای کنترل شدت باید مقدار ۰ تا ۵ ثبت شود.")
             exercise["rir"] = _number(exercise.get("rir"), "RIR", 0, 5)
@@ -287,6 +294,14 @@ def validate_workout_plan(payload: Any, profile: Dict[str, Any] | None = None) -
                 contribution = float(sets) if muscle == primary_key else sets * 0.5
                 weekly_fractional_sets[muscle] = weekly_fractional_sets.get(muscle, 0.0) + contribution
                 session_fractional_sets[muscle] = session_fractional_sets.get(muscle, 0.0) + contribution
+
+        if short_rest_multi_joint:
+            warnings.append(
+                f"استراحت کمتر از ۹۰ ثانیه برای حرکت‌های چندمفصلی «{day_name}» ثبت شده است ("
+                + "، ".join(short_rest_multi_joint)
+                + "). این بازه ممکن است حفظ تکرار و حجم مؤثر ست‌های بعدی را دشوار کند؛ "
+                "به‌ویژه در ست‌های نزدیک ناتوانی، استراحت را با هدف، عملکرد و توان ریکاوری ورزشکار بازبینی کن."
+            )
 
         if daily_working_sets > 40:
             raise WorkoutFormatError(
