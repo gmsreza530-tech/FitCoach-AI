@@ -148,16 +148,14 @@ class WorkoutFormatterTests(unittest.TestCase):
         result = format_workout_plan("```json\\n" + json.dumps(VALID, ensure_ascii=False) + "\\n```")
         self.assertIn("برنامه تمرینی FitCoach AI", result)
 
-    def test_json_parse_failure_logs_safe_diagnostics_without_payload(self):
-        import logging
+    def test_json_repair_logs_safe_diagnostics_without_payload(self):
         from fitcoach.program_formatter import _extract_json
         private_marker = "PRIVATE_ATHLETE_NOTE_123"
         with self.assertLogs("fitcoach.program_formatter", level="WARNING") as captured:
-            with self.assertRaisesRegex(WorkoutFormatError, "قابل خواندن نیست"):
-                _extract_json('{"title": "' + private_marker + '",}')
+            repaired = _extract_json('{"title": "' + private_marker + '",}')
+        self.assertEqual(repaired["title"], private_marker)
         joined = "\\n".join(captured.output)
-        self.assertIn("json_decode_error", joined)
-        self.assertIn("line=", joined)
+        self.assertIn("syntax repaired", joined)
         self.assertNotIn(private_marker, joined)
 
     def test_json_parse_failure_without_object_is_classified(self):
