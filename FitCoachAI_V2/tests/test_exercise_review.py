@@ -27,6 +27,18 @@ class ExerciseReviewWorkflowTests(unittest.TestCase):
         self.url_patch.stop()
         self.temp_dir.cleanup()
 
+    def test_seed_command_service_is_idempotent_and_never_approves(self):
+        first_count = len(EXERCISES)
+        self.assertEqual(seed_exercise_catalog(), first_count)
+        self.assertEqual(seed_exercise_catalog(), first_count)
+        items, total = pending_exercises(page=0, page_size=1)
+        self.assertEqual(total, first_count)
+        with database.db() as connection:
+            approved = connection.execute(
+                "SELECT COUNT(*) AS total FROM exercises WHERE status='approved'"
+            ).fetchone()["total"]
+        self.assertEqual(approved, 0)
+
     def test_queue_is_paginated_and_only_contains_drafts(self):
         items, total = pending_exercises(page=0, page_size=3)
         self.assertEqual(len(items), 3)
