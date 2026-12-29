@@ -21,6 +21,7 @@ from fitcoach.coach_engine import analyze_training_safety, evaluate_double_progr
 from fitcoach.pain_followup import normalize_pain_choice, parse_pain_callback_data
 from fitcoach.training_schedule import parse_training_weekdays, WEEKDAY_FA
 from fitcoach.exercise_review import pending_exercises, exercise_review_detail, review_exercise
+from fitcoach.exercise_seed import seed_exercise_catalog
 from fitcoach.exercise_library import (
     select_approved_exercises, build_catalog_prompt, bind_workout_to_catalog,
     ExerciseCatalogError,
@@ -1320,6 +1321,24 @@ async def main():
         try: await bot.send_message(x["athlete_id"],f"برنامه #{pid} فعلاً تأیید نشد.\nتوضیح مربی: {note}")
         except: pass
         await m.answer("درخواست رد شد.")
+
+    # Seed the curated exercise catalog only on explicit administrator request.
+    @dp.message(Command("seed_exercises"))
+    async def seed_exercises_cmd(m: Message):
+        if m.from_user.id not in ADMIN_IDS:
+            return await m.answer("⛔ ورود بانک حرکات فقط برای مدیر مجاز است.")
+        try:
+            seeded_count = seed_exercise_catalog()
+            items, total = pending_exercises(page=0, page_size=1)
+        except Exception:
+            logger.exception("Exercise catalog seed failed")
+            return await m.answer("❌ ورود بانک حرکات ناموفق بود. جزئیات خطا در لاگ سرور ثبت شد.")
+        await m.answer(
+            "✅ عملیات ورود بانک حرکات انجام شد.\\n"
+            f"تعداد رکوردهای کاتالوگ: {seeded_count}\\n"
+            f"پیش‌نویس‌های قابل بازبینی: {total}\\n"
+            "هیچ حرکتی تأیید نشد. برای شروع بازبینی: /exercise_review 1"
+        )
 
     # Exercise catalog review is restricted to configured administrators.
     @dp.message(Command("exercise_review"))
