@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Owner-only interactive first setup. Never run in CI or with debug tracing.
+# Interactive first setup for an authorized repository writer. Never run in CI or with debug tracing.
 set +x
 set -euo pipefail
 umask 077
@@ -14,8 +14,21 @@ fail() { printf '%s\n' "$1" >&2; exit 1; }
 for tool in keytool gh base64 sha256sum; do
     command -v "$tool" >/dev/null || fail "ابزار در دسترس نیست: $tool"
 done
-[[ $(gh api user --jq .login 2>/dev/null) == "${repo%/*}" ]] ||
-    fail 'فقط صاحب مخزن با حساب اصلی می‌تواند راه‌اندازی کند.'
+# Repository secrets on personal repos support collaborators. Codespaces
+# may still lack Secrets scope, so inspect() separately selects manual setup.
+login=$(gh api user --jq .login 2>/dev/null) || fail 'ورود به GitHub تأیید نشد. حساب Codespaces را بررسی کن.'
+[[ "$login" =~ ^[a-zA-Z0-9-]+$ ]] || fail 'شناسهٔ GitHub تأیید نشد.'
+if [[ "${login,,}" != "${repo%/*}" ]]; then
+    access=$(gh api "repos/$repo/collaborators/$login/permission" --jq .permission 2>/dev/null) || access=''
+    case "$access" in
+        admin|maintain|write) ;;
+        ''|null)
+            push=$(gh api "repos/$repo" --jq .permissions.push 2>/dev/null) || push=''
+            [[ "$push" == true ]] || fail 'دسترسی نوشتن در مخزن تأیید نشد.'
+            ;;
+        *) fail 'حساب جاری دسترسی نوشتن در مخزن ندارد.' ;;
+    esac
+fi
 dir="$HOME/FitCoach-Private"
 [[ ! -L "$dir" ]] || fail 'مسیر پشتیبان نامعتبر است.'
 mkdir -p "$dir"
