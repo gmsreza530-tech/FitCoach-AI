@@ -1,5 +1,7 @@
 package ai.gms.fitcoach.preview
 
+import android.app.Application
+import android.content.Context
 import android.os.Bundle
 import android.os.SystemClock
 import androidx.activity.ComponentActivity
@@ -25,7 +27,7 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
-import androidx.lifecycle.ViewModel
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModelProvider
 import ai.gms.fitcoach.preview.Session.Screen
 import kotlinx.coroutines.delay
@@ -42,9 +44,30 @@ private val round = RoundedCornerShape(24.dp)
 // Reference only, from fitcoach/config.py. No provider, credential or network client.
 private const val COACH_MODEL = "openai/gpt-oss-120b"
 
-class DemoModel : ViewModel() {
-    var session by mutableStateOf(Session())
+data class SetEdit(val index: Int, val value: Session.Entry)
+
+class DemoModel(application: Application) : AndroidViewModel(application) {
+    private val prefs = application.getSharedPreferences("workout_preview", Context.MODE_PRIVATE)
+    private var state by mutableStateOf(Session.restore(prefs.getString("draft", null),
+        SystemClock.elapsedRealtime(), System.currentTimeMillis()))
+    var session: Session
+        get() = state
+        set(value) {
+            if (state === value) return
+            state = value
+            val draft = value.draft(SystemClock.elapsedRealtime(), System.currentTimeMillis())
+            // A null string removes the draft on stop, discard or completion.
+            prefs.edit().putString("draft", draft).apply()
+        }
     var locked by mutableStateOf(false)
+    var editing by mutableStateOf<SetEdit?>(null)
+
+    fun closeEditor(save: Boolean) {
+        val edit = editing ?: return
+        editing = null
+        val revised = if (save) session.correct(edit.index, edit.value.reps, edit.value.halves) else session
+        session = revised.tick(SystemClock.elapsedRealtime())
+    }
 }
 
 class MainActivity : ComponentActivity() {
@@ -64,7 +87,7 @@ class MainActivity : ComponentActivity() {
 }
 
 private fun Any.fa() = toString().map { if (it in '0'..'9') "۰۱۲۳۴۵۶۷۸۹"[it-'0'] else it }.joinToString("")
-private fun Session.weight() = (halves / 2).fa() + if (halves % 2 == 0) "" else "٫۵"
+private fun Session.Entry.weight() = (halves / 2).fa() + if (halves % 2 == 0) "" else "٫۵"
 
 @Composable
 private fun Label(value: String, size: Int = 15, tint: Color = Milk, bold: Boolean = false,
@@ -104,43 +127,76 @@ private fun Action(title: String, bg: Color = Lime, fg: Color = Ink, onTap: () -
 @Composable
 private fun FitCoach(vm: DemoModel) {
     val s = vm.session
+    val edit = vm.editing
     var info by remember { mutableStateOf(false) }
     var exit by remember { mutableStateOf(false) }
     val goHome = {
         if (vm.session.screen == Screen.STOPPED) vm.locked = true
+        vm.editing = null
         vm.session = Session()
         exit = false
     }
-    val stop = { vm.session = vm.session.stop(); exit = false }
+    val stop = {
+        vm.editing = null
+        vm.session = vm.session.stop()
+        exit = false
+    }
     BackHandler(s.screen != Screen.HOME) {
-        if (s.screen == Screen.SET || s.screen == Screen.REST) exit = true else goHome()
+        when {
+            edit != null -> vm.closeEditor(false)
+            s.screen == Screen.SET || s.screen == Screen.REST || s.screen == Screen.RESUME -> exit = true
+            else -> goHome()
+        }
     }
     BoxWithConstraints(Modifier.fillMaxSize().background(Ink).safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
         val actionLimit = maxHeight * 0.47f
         val small = maxHeight < 570.dp || androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.4f
         Column(Modifier.widthIn(max = 520.dp).fillMaxSize().padding(horizontal = 20.dp)) {
             if (!small) Header()
-            key(s.screen) {
+            key(s.screen, edit?.index) {
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    when (s.screen) {
-                        Screen.HOME -> Home(vm.locked) { info = true }
-                        Screen.SET -> SetPage(s) { reps, load -> vm.session = vm.session.adjust(reps, load) }
-                        Screen.REST -> RestPage(s) { if (vm.session === s) vm.session = s.nextSet() }
-                        Screen.FINISHED -> ResultPage(s, false)
-                        Screen.STOPPED -> ResultPage(s, true)
+                    if (edit != null) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Label("ویرایش ست ${(edit.index + 1).fa()}", 23, Milk, true, Modifier.weight(1f))
+                            TextButton(onClick = { vm.closeEditor(false) }) { Label("انصراف", 16, Lime) }
+                        }
+                        val original = s.entry(edit.index)
+                        Label("ثبت قبلی   •   ${original.reps.fa()} تکرار   •   ${original.weight()} کیلوگرم", 15, Mist)
+                        EntryControls(edit.value) { dr, dh ->
+                            vm.editing?.let { vm.editing = it.copy(value = it.value.adjust(dr, dh)) }
+                        }
+                        if (s.screen == Screen.REST) Label("زمان استراحت با ویرایش تغییر نمی‌کند.", 14, Mist)
+                    } else {
+                        when (s.screen) {
+                            Screen.HOME -> Home(vm.locked) { info = true }
+                            Screen.RESUME -> ResumePage(s) { exit = true }
+                            Screen.SET -> SetPage(s) { reps, load -> vm.session = vm.session.adjust(reps, load) }
+                            Screen.REST -> RestPage(s) {
+                                if (vm.session === s && vm.editing == null) vm.session = s.nextSet()
+                            }
+                            Screen.FINISHED -> ResultPage(s, false)
+                            Screen.STOPPED -> ResultPage(s, true)
+                        }
+                        if (s.count > 0 && s.screen != Screen.RESUME) SetHistory(s) { index ->
+                            if (vm.session === s) vm.editing = SetEdit(index, s.entry(index))
+                        }
                     }
                 }
             }
             Column(Modifier.fillMaxWidth().heightIn(max = actionLimit)
                 .verticalScroll(rememberScrollState()).padding(vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                when (s.screen) {
-                    Screen.HOME -> if (vm.locked) {
+                if (edit != null) {
+                    Action("ذخیرهٔ تغییرات") { vm.closeEditor(true) }
+                    Action("توقف به دلیل درد یا خطر", Color(0xFF352328), Rose, stop)
+                } else when (s.screen) {
+                    Screen.HOME, Screen.RESUME -> if (vm.locked) {
                         Action("نمایش راهنمای توقف", Card, Rose, stop)
                     } else {
-                        Action("درد یا علامت خطر ندارم، شروع") {
-                            if (!vm.locked) vm.session = vm.session.start(true)
+                        val verb = if (s.screen == Screen.RESUME) "ادامه" else "شروع"
+                        Action("درد یا علامت خطر ندارم، $verb") {
+                            if (!vm.locked) vm.session = vm.session.start(true, SystemClock.elapsedRealtime())
                         }
                         Action("درد یا علامت خطر دارم", Color(0xFF352328), Rose, stop)
                     }
@@ -170,7 +226,7 @@ private fun FitCoach(vm: DemoModel) {
         }, confirmButton = { TextButton(onClick = { info = false }) { Label("متوجه شدم", 16, Lime) } })
     if (exit) AlertDialog(onDismissRequest = { exit = false },
         title = { Label("جلسه را ببندم؟", 21, Milk, true) },
-        text = { Label("ست‌های نمونه فقط تا پایان این جلسه نگه داشته می‌شوند.") },
+        text = { Label("پیش‌نویس این جلسه از گوشی پاک می‌شود و دیگر نمی‌توانی آن را ادامه بدهی.") },
         confirmButton = { TextButton(onClick = goHome) { Label("بستن جلسه", 16, Rose) } },
         dismissButton = { TextButton(onClick = { exit = false }) { Label("برگشت", 16, Lime) } })
 }
@@ -221,6 +277,7 @@ private fun Home(locked: Boolean, coach: () -> Unit) {
         Label("این جلسه متوقف شده است.", 18, Rose, true)
         Label("تمرین را ادامه نده و برای بررسی علائم با متخصص سلامت مشورت کن.", 15, Mist)
     } else {
+        Label("جلسهٔ ناتمام فقط روی همین گوشی ذخیره می‌شود.", 14, Mist)
         Label("الان درد یا علامت خطر داری؟", 18, Milk, true)
         Label("اگر مطمئن نیستی، شروع نکن و از متخصص راهنمایی بگیر. اعداد نمونه‌اند و برنامهٔ ورزشی نیستند.", 14, Mist)
     }
@@ -267,15 +324,53 @@ private fun SetPage(s: Session, adjust: (Int, Int) -> Unit) {
             }, CircleShape))
         }
     }
-    Column(Modifier.fillMaxWidth().background(Card, round).padding(18.dp),
-        verticalArrangement = Arrangement.spacedBy(15.dp)) {
-        Counter("تکرار", s.reps.fa(), s.reps > 1, s.reps < 99) { adjust(it, 0) }
-        HorizontalDivider(color = Edge)
-        Counter("وزنه (کیلوگرم)", s.weight(), s.halves > 0, s.halves < 1000) { adjust(0, it) }
-    }
+    EntryControls(s.current, adjust)
     Label(if (s.count == 0) "عددهای نمونه را تغییر بده و ثبت ست را امتحان کن."
         else "تا اینجا   •   ${s.count.fa()} ست و ${s.totalReps.fa()} تکرار ثبت شده", 15, Mist)
     Label("اطلاعات این آزمایش با بستن جلسه پاک می‌شود.", 13, Mist)
+}
+
+@Composable
+private fun ResumePage(s: Session, discard: () -> Unit) {
+    Label("جلسهٔ ناتمام", 28, Milk, true)
+    Column(Modifier.fillMaxWidth().background(Card, round).padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Label("حرکت نمونه    /    آزمایشی", 14, Lime, true)
+        Label("${s.count.fa()} ست از ${Session.SIZE.fa()} ثبت شده", 21, Milk, true)
+        Label("مجموع تکرارها   •   ${s.totalReps.fa()}", 15, Mist)
+        TextButton(onClick = discard) { Label("حذف پیش‌نویس جلسه", 15, Rose) }
+    }
+    Label("الان درد یا علامت خطر داری؟", 19, Milk, true)
+    Label("اگر مطمئن نیستی، ادامه نده و از متخصص راهنمایی بگیر.", 15, Mist)
+}
+
+@Composable
+private fun SetHistory(s: Session, onEdit: (Int) -> Unit) {
+    Column(Modifier.fillMaxWidth().background(Card, round).padding(vertical = 6.dp)) {
+        repeat(s.count) { i ->
+            val item = s.entry(i)
+            if (i > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = Edge)
+            Row(Modifier.fillMaxWidth().heightIn(min = 64.dp)
+                .clickable(role = Role.Button, onClickLabel = "ویرایش ست ${(i + 1).fa()}") { onEdit(i) }
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Label((i + 1).fa(), 15, Lime, true, Modifier.background(Edge, CircleShape)
+                    .padding(horizontal = 12.dp, vertical = 5.dp))
+                Label("${item.reps.fa()} تکرار  •  ${item.weight()} کیلوگرم", 15, Milk, true, Modifier.weight(1f))
+                Label("ویرایش", 14, Lime, true)
+            }
+        }
+    }
+}
+
+@Composable
+private fun EntryControls(item: Session.Entry, adjust: (Int, Int) -> Unit) {
+    Column(Modifier.fillMaxWidth().background(Card, round).padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(15.dp)) {
+        Counter("تکرار", item.reps.fa(), item.reps > 1, item.reps < 99) { adjust(it, 0) }
+        HorizontalDivider(color = Edge)
+        Counter("وزنه (کیلوگرم)", item.weight(), item.halves > 0, item.halves < 1000) { adjust(0, it) }
+    }
 }
 
 @Composable
@@ -317,7 +412,7 @@ private fun RestPage(s: Session, finish: () -> Unit) {
         Canvas(Modifier.size(222.dp)) {
             val ring = Stroke(width = 10.dp.toPx(), cap = StrokeCap.Round)
             drawCircle(Edge, style = ring)
-            drawArc(Lime, -90f, left * 360f / 45f, false, style = ring)
+            drawArc(Lime, -90f, left * 360f / Session.REST_SECONDS, false, style = ring)
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
@@ -325,10 +420,6 @@ private fun RestPage(s: Session, finish: () -> Unit) {
             }
             Label("ثانیه تا ست بعد", 14, Mist)
         }
-    }
-    Column(Modifier.fillMaxWidth().background(Card, round).padding(20.dp)) {
-        Label("ست قبلی", 14, Mist)
-        Label("${s.reps.fa()} تکرار   •   ${s.weight()} کیلوگرم", 18, Milk, true)
     }
 }
 
