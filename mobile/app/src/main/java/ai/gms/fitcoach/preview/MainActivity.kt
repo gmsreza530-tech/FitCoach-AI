@@ -116,6 +116,7 @@ private fun FitCoach(vm: DemoModel) {
         if (s.screen == Screen.SET || s.screen == Screen.REST) exit = true else goHome()
     }
     BoxWithConstraints(Modifier.fillMaxSize().background(Ink).safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
+        val actionLimit = maxHeight * 0.47f
         val small = maxHeight < 570.dp || androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.4f
         Column(Modifier.widthIn(max = 520.dp).fillMaxSize().padding(horizontal = 20.dp)) {
             if (!small) Header()
@@ -131,7 +132,7 @@ private fun FitCoach(vm: DemoModel) {
                     }
                 }
             }
-            Column(Modifier.fillMaxWidth().heightIn(max = maxHeight * 0.47f)
+            Column(Modifier.fillMaxWidth().heightIn(max = actionLimit)
                 .verticalScroll(rememberScrollState()).padding(vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 when (s.screen) {
