@@ -22,6 +22,9 @@ jobs:
         env:
           BUILD_NUMBER: ${{ github.run_number }}
         run: bash ci/build.sh
+      - name: Clarify unsigned status
+        if: ${{ vars.FITCOACH_CERT_SHA256 == '' }}
+        run: echo 'Signing not configured. Unsigned build only. No APK released.' >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: unsigned-preview-${{ github.run_id }}-${{ github.run_attempt }}
@@ -31,6 +34,8 @@ jobs:
 
   sign:
     needs: build
+    # Keep unsigned builds available for verification, never publish them.
+    if: ${{ vars.FITCOACH_CERT_SHA256 != '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
