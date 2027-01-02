@@ -1,0 +1,9 @@
+<resources>
+    <string name="app_name">FitCoach AI</string>
+    <style name="Launch" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#0C1114</item>
+        <item name="android:navigationBarColor">#0C1114</item>
+        <item name="android:statusBarColor">#0C1114</item>
+        <item name="android:fontFamily">sans</item>
+    </style>
+</resources>

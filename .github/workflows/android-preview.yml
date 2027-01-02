@@ -1,0 +1,141 @@
+name: FitCoach Android Preview
+on:
+  push:
+    branches: [app-dev]
+
+permissions:
+  contents: read
+concurrency:
+  group: fitcoach-android-preview
+  cancel-in-progress: false
+
+jobs:
+  check:
+    # Ordinary pushes never package, upload, sign or publish an APK.
+    if: "${{ github.event.head_commit.message != 'release: build Android preview' }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Test offline logic and compile Android sources only
+        working-directory: mobile
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: bash ci/build.sh --check
+
+  build:
+    if: "${{ github.event.head_commit.message == 'release: build Android preview' }}"
+    outputs:
+      attempt: ${{ github.run_attempt }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify session logic and build offline release
+        working-directory: mobile
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: bash ci/build.sh --apk
+      - name: Clarify unsigned status
+        if: ${{ vars.FITCOACH_CERT_SHA256 == '' }}
+        run: echo 'Signing not configured. Unsigned build only. No APK released.' >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: unsigned-preview-${{ github.run_id }}-${{ github.run_attempt }}
+          path: mobile/app/build/outputs/apk/release/app-release-unsigned.apk
+          retention-days: 1
+          if-no-files-found: error
+
+  sign:
+    needs: build
+    outputs:
+      attempt: ${{ github.run_attempt }}
+    # Keep unsigned builds available for verification, never publish them.
+    if: ${{ needs.build.result == 'success' && vars.FITCOACH_CERT_SHA256 != '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: unsigned-preview-${{ github.run_id }}-${{ needs.build.outputs.attempt }}
+          path: incoming
+      - name: Sign with the fixed preview certificate
+        env:
+          STORE_B64: ${{ secrets.FITCOACH_KEYSTORE_B64 }}
+          STORE_PASSWORD: ${{ secrets.FITCOACH_STORE_PASSWORD }}
+          CERT_SHA256: ${{ vars.FITCOACH_CERT_SHA256 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          if [[ -z "$STORE_B64" || -z "$STORE_PASSWORD" || -z "$CERT_SHA256" ]]; then
+            echo "::error::Preview signing is not configured. See mobile/ci/README.md. No release published."
+            exit 1
+          fi
+          ks=$(mktemp "$RUNNER_TEMP/preview-XXXXXXXX")
+          trap 'rm -f "$ks"' EXIT
+          printf '%s' "$STORE_B64" | base64 --decode > "$ks"
+          unset STORE_B64
+          bt="$ANDROID_HOME/build-tools/35.0.0"
+          "$bt/zipalign" -c 4 incoming/app-release-unsigned.apk
+          "$bt/apksigner" sign --ks "$ks" --ks-type PKCS12 --ks-key-alias preview \
+            --ks-pass env:STORE_PASSWORD --key-pass env:STORE_PASSWORD \
+            --out FitCoach-preview.apk incoming/app-release-unsigned.apk
+          unset STORE_PASSWORD
+          "$bt/apksigner" verify --verbose --print-certs FitCoach-preview.apk > "$RUNNER_TEMP/verified.txt"
+          actual=$(awk '/^Signer #1 certificate SHA-256 digest:/ { print $NF }' "$RUNNER_TEMP/verified.txt")
+          expected=$(printf '%s' "$CERT_SHA256" | tr -d ':[:space:]' | tr A-F a-f)
+          [[ "$expected" =~ ^[a-f0-9]{64}$ && "$actual" == "$expected" ]]
+          sha256sum FitCoach-preview.apk > FitCoach-preview.apk.sha256
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: signed-preview-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            FitCoach-preview.apk
+            FitCoach-preview.apk.sha256
+          if-no-files-found: error
+          retention-days: 1
+
+  phone:
+    needs: sign
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: signed-preview-${{ github.run_id }}-${{ needs.sign.outputs.attempt }}
+          path: incoming
+      - name: Test offline upgrade from 0.1.6 via 0.1.8 and history on Android
+        run: |
+          (cd incoming && sha256sum --check FitCoach-preview.apk.sha256)
+          bash mobile/checks/phone.sh
+
+  publish:
+    needs: [sign, phone]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: signed-preview-${{ github.run_id }}-${{ needs.sign.outputs.attempt }}
+      - name: Publish only this app-dev commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          sha256sum --check FitCoach-preview.apk.sha256
+          test "$(gh api "repos/$GH_REPO/commits/app-dev" --jq .sha)" = "$GITHUB_SHA"
+          version="0.1.$GITHUB_RUN_NUMBER"
+          gh release create "android-$version" FitCoach-preview.apk FitCoach-preview.apk.sha256 \
+            --prerelease --target "$GITHUB_SHA" --title "FitCoach Android $version" \
+            --notes "نسخهٔ آفلاین آزمایشی. [راهنمای نصب و تست](https://github.com/$GH_REPO/blob/$GITHUB_SHA/برنامه/README.md)"
