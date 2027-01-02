@@ -76,13 +76,19 @@ public class HistoryTest {
         expect(History.difference(history.previous(1), snapshot.previous(1)) == 0);
         expect(History.difference(history.previous(0), snapshot.previous(1)) == null);
         expect(History.difference(null, snapshot.previous(1)) == null);
-        // Preserve ordering across equal timestamps and a clock reset.
+        // Ties use local creation order. A backdated entry stays editable, but must not
+        // replace a more recent comparison when importing or after a phone clock reset.
         history = store.apply(history.finish(done, 0, 200));
-        history = store.apply(history.finish(done.correct(0, 20, 0), 0, 100));
-        expect(history.rows.size() == 3 && history.latest().finishedAt == 100);
-        expect(history.previous(0).reps == 20 && history.previous(0).halves == 0);
+        long tied = history.latest().id;
+        History.Change backdated = history.finish(done.correct(0, 20, 0), 0, 100);
+        history = store.apply(backdated);
+        expect(history.rows.size() == 3 && history.latest().finishedAt == 200);
+        expect(history.latest().id == tied && history.previous(0).reps == 8);
+        expect(history.rows.get(2).entry(0).reps == 20 && history.rows.get(2).entry(0).halves == 0);
+        history = store.apply(history.finish(corrected, backdated.savedId, 999));
+        expect(history.rows.get(2).finishedAt == 100 && history.rows.get(2).totalReps == 26);
         expect(history.finish(done, add.savedId, 300) == null);
-        long newest = history.latest().id;
+        long newest = backdated.savedId;
         expect(history.remove(9000) == null);
         History.Change deletion = history.remove(newest);
         expect(store.read().rows.size() == 3); // no commit when cancelled

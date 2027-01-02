@@ -10,7 +10,23 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  check:
+    # Ordinary pushes never package, upload, sign or publish an APK.
+    if: "${{ github.event.head_commit.message != 'release: build Android preview' }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Test offline logic and compile Android sources only
+        working-directory: mobile
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: bash ci/build.sh --check
+
   build:
+    if: "${{ github.event.head_commit.message == 'release: build Android preview' }}"
     outputs:
       attempt: ${{ github.run_attempt }}
     runs-on: ubuntu-24.04
@@ -23,7 +39,7 @@ jobs:
         working-directory: mobile
         env:
           BUILD_NUMBER: ${{ github.run_number }}
-        run: bash ci/build.sh
+        run: bash ci/build.sh --apk
       - name: Clarify unsigned status
         if: ${{ vars.FITCOACH_CERT_SHA256 == '' }}
         run: echo 'Signing not configured. Unsigned build only. No APK released.' >> "$GITHUB_STEP_SUMMARY"
@@ -39,7 +55,7 @@ jobs:
     outputs:
       attempt: ${{ github.run_attempt }}
     # Keep unsigned builds available for verification, never publish them.
-    if: ${{ vars.FITCOACH_CERT_SHA256 != '' }}
+    if: ${{ needs.build.result == 'success' && vars.FITCOACH_CERT_SHA256 != '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -96,7 +112,7 @@ jobs:
         with:
           name: signed-preview-${{ github.run_id }}-${{ needs.sign.outputs.attempt }}
           path: incoming
-      - name: Test offline upgrade from 0.1.6 and history on Android
+      - name: Test offline upgrade from 0.1.6 via 0.1.8 and history on Android
         run: |
           (cd incoming && sha256sum --check FitCoach-preview.apk.sha256)
           bash mobile/checks/phone.sh

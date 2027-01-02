@@ -51,6 +51,18 @@ class DemoModel(application: Application) : AndroidViewModel(application) {
         }
     var locked by mutableStateOf(false)
     var editing by mutableStateOf<SetEdit?>(null)
+    internal val backups = BackupModel(application.contentResolver, viewModelScope, this)
+    private var restoredCount = 0
+
+    init {
+        history.upgrade()?.let { persist(it) }
+    }
+
+    internal fun restore(change: History.Change, count: Int) {
+        check(canManage() && count > 0)
+        restoredCount = count
+        persist(change)
+    }
 
     fun choose(enabled: Boolean) {
         if (canManage()) persist(history.choose(enabled))
@@ -60,7 +72,7 @@ class DemoModel(application: Application) : AndroidViewModel(application) {
         if (canManage()) history.remove(id)?.let { persist(it) }
     }
 
-    private fun canManage() = !saving && !writeFailed &&
+    internal fun canManage() = !saving && !writeFailed &&
         (session.screen == Session.Screen.HOME || session.screen == Session.Screen.RESUME)
 
     fun retry() { failed?.let { persist(it) } }
@@ -79,7 +91,8 @@ class DemoModel(application: Application) : AndroidViewModel(application) {
                         }
                         override fun commit() = edit.commit()
                     })
-                    if (ok) History(prefs.all) else null
+                    val stored = prefs.all
+                    if (ok && change.matches(stored)) History(stored) else null
                 } catch (_: RuntimeException) {
                     null
                 }
@@ -89,6 +102,10 @@ class DemoModel(application: Application) : AndroidViewModel(application) {
             } else {
                 history = updated
                 if (change.finish) currentId = change.savedId else comparison = updated
+                if (restoredCount > 0) {
+                    backups.saved(restoredCount)
+                    restoredCount = 0
+                }
             }
             saving = false
         }

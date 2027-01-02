@@ -38,6 +38,9 @@ trap 'kill "$pid" 2>/dev/null || true' EXIT
 curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 \
     https://github.com/gmsreza530-tech/FitCoach-AI/releases/download/android-0.1.6/FitCoach-preview.apk -o "$work/previous.apk"
 echo "29dcade444de715727783bee5aaa2bbca9cc8fce8755913d1c5a7c31686d0ce4  $work/previous.apk" | sha256sum --check
+curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 \
+    https://github.com/gmsreza530-tech/FitCoach-AI/releases/download/android-0.1.8/FitCoach-preview.apk -o "$work/history.apk"
+echo "9ce6479538fb79cab8cd1d77542d9157026bdf21dd0c8a89ef9bd94cb1d96d69  $work/history.apk" | sha256sum --check
 for tick in {1..120}; do
     if ! kill -0 "$pid" 2>/dev/null; then
         grep -Ei 'ERROR|FATAL|PANIC|unknown option' "$work/emulator.log" | head -10
@@ -58,4 +61,4 @@ adb shell cmd connectivity airplane-mode enable
 adb shell svc wifi disable
 adb shell svc data disable
 [[ $(adb shell settings get global airplane_mode_on | tr -d '\r') == 1 ]]
-python3 mobile/checks/phone.py "$work/previous.apk" incoming/FitCoach-preview.apk
+python3 mobile/checks/phone.py "$work/previous.apk" "$work/history.apk" incoming/FitCoach-preview.apk

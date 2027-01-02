@@ -66,7 +66,7 @@ def install(path):
     assert "Success" in adb("install", "-r", path)
 
 
-def test_upgrade(old, new):
+def test_upgrade(old, legacy_history, new):
     start = "درد یا علامت خطر ندارم، شروع"
     log = "ثبت ست و شروع استراحت"
     finish = "ثبت ست و پایان جلسه"
@@ -79,7 +79,7 @@ def test_upgrade(old, new):
     find("ست ۲ از ۳")
     print("0.1.6 offline draft created", flush=True)
     adb("shell", "am", "force-stop", APP)
-    install(new)
+    install(legacy_history)
     launch()
     find("جلسهٔ ناتمام")
     find("۱ ست از ۳ ثبت شده")
@@ -95,6 +95,18 @@ def test_upgrade(old, new):
     # Cold restart immediately after the save acknowledgement.
     launch()
     find("۳۰ تکرار")
+    adb("shell", "am", "force-stop", APP)
+    install(new)
+    launch()
+    find("۳۰ تکرار")
+    tap("همهٔ جلسه‌ها")
+    tap("پشتیبان و بازیابی")
+    find("۱ جلسهٔ کامل")
+    find("ذخیرهٔ نسخهٔ پشتیبان")
+    find("بازیابی از فایل")
+    tap("بازگشت به سوابق")
+    tap("بازگشت")
+    print("0.1.8 history upgrade and backup entry passed", flush=True)
     tap(start)
     find("دفعهٔ قبل")
     find("۱۰ تکرار")

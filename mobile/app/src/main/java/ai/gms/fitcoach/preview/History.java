@@ -2,37 +2,51 @@ package ai.gms.fitcoach.preview;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 /** Private preview history. One versioned value per completed session, newest first. */
 public final class History {
     public enum Consent { ASK, ON, OFF }
 
     private static final String CHOICE = "history.consent";
-    private static final String PREFIX = "history.row.";
+    static final String PREFIX = "history.row.";
     public static final String DRAFT = "draft";
 
     public static final class Workout {
         public final long id, finishedAt;
+        public final UUID uid;
+        final String data;
         public final int totalReps;
         private final Session.Entry[] sets;
 
-        private Workout(long id, String encoded) {
+        Workout(long id, String encoded) {
             if (id <= 0 || encoded.length() > 96) throw new IllegalArgumentException();
-            String[] fields = encoded.split(":", -1);
+            // Rows written by 0.1.8 have no portable identifier.
+            int split = encoded.indexOf('|');
+            uid = split < 0 ? null : UUID.fromString(encoded.substring(0, split));
+            if (uid != null && (uid.version() != 4 || uid.variant() != 2 ||
+                    !encoded.startsWith(uid.toString() + "|"))) throw new IllegalArgumentException();
+            data = encoded.substring(split + 1);
+            String[] fields = data.split(":", -1);
             if (fields.length != 2 + 2 * Session.SIZE || !fields[0].equals(Session.MOVEMENT))
                 throw new IllegalArgumentException();
             this.id = id;
             finishedAt = Long.parseLong(fields[1]);
             if (finishedAt < 0 || finishedAt > 253402300799999L) throw new IllegalArgumentException();
             sets = new Session.Entry[Session.SIZE];
+            StringBuilder canonical = new StringBuilder(Session.MOVEMENT).append(':').append(finishedAt);
             int sum = 0;
             for (int i = 0; i < sets.length; i++) {
                 sets[i] = Session.Entry.checked(Integer.parseInt(fields[2 * i + 2]),
                         Integer.parseInt(fields[2 * i + 3]));
                 sum += sets[i].reps;
+                canonical.append(':').append(sets[i].reps).append(':').append(sets[i].halves);
             }
+            if (!data.equals(canonical.toString())) throw new IllegalArgumentException();
             totalReps = sum;
         }
 
@@ -41,16 +55,22 @@ public final class History {
 
     /** Apply a single editor transaction. Retry the same change on a failed write. */
     public static final class Change {
-        public final String key;
-        public final String value;
+        private final Map<String, String> writes;
         public final boolean finish;
         public final long savedId;
 
         private Change(String key, String value, boolean finish, long savedId) {
-            this.key = key;
-            this.value = value;
+            writes = new HashMap<>();
+            if (finish && savedId != 0) writes.put(DRAFT, null);
+            writes.put(key, value);
             this.finish = finish;
             this.savedId = savedId;
+        }
+
+        Change(Map<String, String> additions) {
+            writes = new HashMap<>(additions);
+            finish = false;
+            savedId = 0;
         }
 
         public interface Editor {
@@ -59,22 +79,30 @@ public final class History {
         }
 
         public boolean write(Editor editor) {
-            // Null removes a key. Completion and draft removal must be indivisible.
-            if (finish && savedId != 0) editor.put(DRAFT, null);
-            editor.put(key, value);
+            // Include every row in one editor transaction. Null removes a key.
+            writes.forEach(editor::put);
             return editor.commit();
+        }
+
+        public boolean matches(Map<String, ?> stored) {
+            for (Map.Entry<String,String> entry : writes.entrySet()) {
+                if (entry.getValue() == null ? stored.containsKey(entry.getKey()) :
+                        !entry.getValue().equals(stored.get(entry.getKey()))) return false;
+            }
+            return true;
         }
     }
 
     public final Consent consent;
     public final List<Workout> rows;
     public final boolean unreadable;
-    private final long nextId;
+    final long nextId;
 
     public History(Map<String, ?> stored) {
         Object choice = stored.get(CHOICE);
         consent = "on".equals(choice) ? Consent.ON : "off".equals(choice) ? Consent.OFF : Consent.ASK;
         List<Workout> valid = new ArrayList<>();
+        HashSet<UUID> seen = new HashSet<>();
         long maxId = 0;
         boolean damaged = false;
         for (Map.Entry<String, ?> pair : stored.entrySet()) {
@@ -87,15 +115,33 @@ public final class History {
                 // A malformed row must not be overwritten when adding a valid one.
                 maxId = Math.max(maxId, id);
                 if (!(pair.getValue() instanceof String)) throw new IllegalArgumentException();
-                valid.add(new Workout(id, (String) pair.getValue()));
+                Workout row = new Workout(id, (String) pair.getValue());
+                if (row.uid != null && !seen.add(row.uid)) damaged = true;
+                valid.add(row);
             } catch (IllegalArgumentException invalid) {
                 damaged = true;
             }
         }
-        valid.sort((a, b) -> Long.compare(b.id, a.id));
+        valid.sort((a, b) -> a.finishedAt == b.finishedAt ?
+                Long.compare(b.id, a.id) : Long.compare(b.finishedAt, a.finishedAt));
         rows = Collections.unmodifiableList(valid);
         unreadable = damaged;
         nextId = maxId + 1;
+    }
+
+    /** One-time in-place upgrade. Keep the old keys, payload, draft and consent. */
+    public Change upgrade() {
+        Map<String, String> rowsToUpgrade = new HashMap<>();
+        for (Workout row : rows) {
+            if (row.uid == null) rowsToUpgrade.put(PREFIX + row.id, UUID.randomUUID() + "|" + row.data);
+        }
+        return rowsToUpgrade.isEmpty() ? null : new Change(rowsToUpgrade);
+    }
+
+    public boolean transferable() {
+        if (unreadable) return false;
+        for (Workout row : rows) if (row.uid == null) return false;
+        return true;
     }
 
     public Workout latest() { return rows.isEmpty() ? null : rows.get(0); }
@@ -127,9 +173,14 @@ public final class History {
         if (session.screen != Session.Screen.FINISHED || session.count != Session.SIZE) return null;
         if (consent != Consent.ON) return new Change(DRAFT, null, true, 0);
         long id = nextId;
+        UUID uid = UUID.randomUUID();
         if (editingId != 0) {
-            Workout current = latest();
-            if (current == null || editingId != current.id) return null;
+            // Insertion order and workout dates can differ after a clock change or an import.
+            if (editingId != nextId - 1) return null;
+            Workout current = null;
+            for (Workout row : rows) if (row.id == editingId) current = row;
+            if (current == null) return null;
+            if (current.uid != null) uid = current.uid;
             id = editingId;
             wall = current.finishedAt;
         }
@@ -139,6 +190,6 @@ public final class History {
             Session.Entry set = session.entry(i);
             value.append(':').append(set.reps).append(':').append(set.halves);
         }
-        return new Change(PREFIX + id, value.toString(), true, id);
+        return new Change(PREFIX + id, uid + "|" + value, true, id);
     }
 }

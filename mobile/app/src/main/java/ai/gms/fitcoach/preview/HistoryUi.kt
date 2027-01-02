@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.dp
 import java.util.Date
 
 @Composable
-private fun persianDate(time: Long): String = remember(time) {
+internal fun persianDate(time: Long): String = remember(time) {
     SimpleDateFormat("d MMMM y  •  HH:mm", ULocale("fa_IR@calendar=persian"))
         .format(Date(time)).fa()
 }
@@ -81,6 +81,10 @@ internal fun HistoryTile(vm: DemoModel, open: () -> Unit) {
 
 @Composable
 internal fun HistoryPage(vm: DemoModel, close: () -> Unit) {
+    if (vm.backups.visible) {
+        BackupPage(vm)
+        return
+    }
     val history = vm.history
     var selected by remember { mutableStateOf<Long?>(null) }
     var confirm by remember { mutableStateOf(false) }
@@ -160,13 +164,18 @@ internal fun HistoryPage(vm: DemoModel, close: () -> Unit) {
                     }
                 }
             }
+            if (workout == null) {
+                Action(if (history.rows.isEmpty()) "بازیابی از فایل" else "پشتیبان و بازیابی") {
+                    vm.backups.open()
+                }
+            }
             Action(if (workout == null) "بازگشت" else "همهٔ جلسه‌ها", Card, Milk, back)
         }
     }
     if (confirm && workout != null) AlertDialog(
         onDismissRequest = { confirm = false },
         title = { Label("این جلسه حذف شود؟", 21, Milk, true) },
-        text = { Label("جلسهٔ ${persianDate(workout.finishedAt)} از روی گوشی حذف می‌شود. این کار قابل بازگشت نیست.") },
+        text = { Label("جلسهٔ ${persianDate(workout.finishedAt)} از سوابق این گوشی حذف می‌شود. فایل‌های پشتیبان قبلی تغییری نمی‌کنند.") },
         confirmButton = { TextButton(onClick = {
             confirm = false
             vm.delete(workout.id)
