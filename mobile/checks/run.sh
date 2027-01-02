@@ -3,5 +3,8 @@ set -eu
 cd "$(dirname "$0")/.."
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
-java -m jdk.compiler/com.sun.tools.javac.Main -source 17 -target 17 -d "$out" app/src/main/java/ai/gms/fitcoach/preview/Session.java checks/SessionTest.java
+src=app/src/main/java/ai/gms/fitcoach/preview
+java -m jdk.compiler/com.sun.tools.javac.Main -source 17 -target 17 -d "$out" \
+    "$src/Session.java" "$src/History.java" checks/SessionTest.java checks/HistoryTest.java
 java -cp "$out" SessionTest
+java -cp "$out" HistoryTest

@@ -6,6 +6,8 @@ import java.util.Arrays;
 public final class Session {
     public enum Screen { HOME, RESUME, SET, REST, FINISHED, STOPPED }
     public static final int SIZE = 3;
+    // Never compare this sample with a real catalog exercise.
+    static final String MOVEMENT = "demo1";
     public static final int REST_SECONDS = 45;
     private static final long REST_MS = REST_SECONDS * 1000L;
     private static final Entry SAMPLE = new Entry(10, 25);
@@ -21,6 +23,11 @@ public final class Session {
 
         private static boolean valid(int reps, int halves) {
             return reps >= 1 && reps <= 99 && halves >= 0 && halves <= 1000;
+        }
+
+        static Entry checked(int reps, int halves) {
+            if (!valid(reps, halves)) throw new IllegalArgumentException();
+            return new Entry(reps, halves);
         }
 
         public Entry adjust(int dr, int dh) {

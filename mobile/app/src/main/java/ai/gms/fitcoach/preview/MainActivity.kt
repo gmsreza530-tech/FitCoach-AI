@@ -1,7 +1,5 @@
 package ai.gms.fitcoach.preview
 
-import android.app.Application
-import android.content.Context
 import android.os.Bundle
 import android.os.SystemClock
 import androidx.activity.ComponentActivity
@@ -14,6 +12,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -27,48 +26,21 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
-import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModelProvider
 import ai.gms.fitcoach.preview.Session.Screen
 import kotlinx.coroutines.delay
 
-private val Ink = Color(0xFF0C1114)
-private val Card = Color(0xFF192126)
-private val Mist = Color(0xFFB7C4C6)
-private val Milk = Color(0xFFF4F8F5)
-private val Lime = Color(0xFFC4FA68)
-private val Rose = Color(0xFFFFA89F)
-private val Edge = Color(0xFF2A373C)
-private val round = RoundedCornerShape(24.dp)
+internal val Ink = Color(0xFF0C1114)
+internal val Card = Color(0xFF192126)
+internal val Mist = Color(0xFFB7C4C6)
+internal val Milk = Color(0xFFF4F8F5)
+internal val Lime = Color(0xFFC4FA68)
+internal val Rose = Color(0xFFFFA89F)
+internal val Edge = Color(0xFF2A373C)
+internal val round = RoundedCornerShape(24.dp)
 
 // Reference only, from fitcoach/config.py. No provider, credential or network client.
 private const val COACH_MODEL = "openai/gpt-oss-120b"
-
-data class SetEdit(val index: Int, val value: Session.Entry)
-
-class DemoModel(application: Application) : AndroidViewModel(application) {
-    private val prefs = application.getSharedPreferences("workout_preview", Context.MODE_PRIVATE)
-    private var state by mutableStateOf(Session.restore(prefs.getString("draft", null),
-        SystemClock.elapsedRealtime(), System.currentTimeMillis()))
-    var session: Session
-        get() = state
-        set(value) {
-            if (state === value) return
-            state = value
-            val draft = value.draft(SystemClock.elapsedRealtime(), System.currentTimeMillis())
-            // A null string removes the draft on stop, discard or completion.
-            prefs.edit().putString("draft", draft).apply()
-        }
-    var locked by mutableStateOf(false)
-    var editing by mutableStateOf<SetEdit?>(null)
-
-    fun closeEditor(save: Boolean) {
-        val edit = editing ?: return
-        editing = null
-        val revised = if (save) session.correct(edit.index, edit.value.reps, edit.value.halves) else session
-        session = revised.tick(SystemClock.elapsedRealtime())
-    }
-}
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -86,11 +58,11 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private fun Any.fa() = toString().map { if (it in '0'..'9') "۰۱۲۳۴۵۶۷۸۹"[it-'0'] else it }.joinToString("")
-private fun Session.Entry.weight() = (halves / 2).fa() + if (halves % 2 == 0) "" else "٫۵"
+internal fun Any.fa() = toString().map { if (it in '0'..'9') "۰۱۲۳۴۵۶۷۸۹"[it-'0'] else it }.joinToString("")
+internal fun Session.Entry.weight() = (halves / 2).fa() + if (halves % 2 == 0) "" else "٫۵"
 
 @Composable
-private fun Label(value: String, size: Int = 15, tint: Color = Milk, bold: Boolean = false,
+internal fun Label(value: String, size: Int = 15, tint: Color = Milk, bold: Boolean = false,
                   mod: Modifier = Modifier, align: TextAlign = TextAlign.Start) {
     Text(value, mod, color = tint, fontSize = size.sp, lineHeight = (size * 1.55).sp,
         fontWeight = if (bold) FontWeight.Bold else FontWeight.Medium, textAlign = align)
@@ -115,7 +87,7 @@ private fun Header() {
 }
 
 @Composable
-private fun Action(title: String, bg: Color = Lime, fg: Color = Ink, onTap: () -> Unit) {
+internal fun Action(title: String, bg: Color = Lime, fg: Color = Ink, onTap: () -> Unit) {
     Button(onClick = onTap, shape = RoundedCornerShape(19.dp),
         colors = ButtonDefaults.buttonColors(containerColor = bg, contentColor = fg),
         modifier = Modifier.fillMaxWidth().heightIn(min = 58.dp),
@@ -126,11 +98,24 @@ private fun Action(title: String, bg: Color = Lime, fg: Color = Ink, onTap: () -
 
 @Composable
 private fun FitCoach(vm: DemoModel) {
+    var browsing by rememberSaveable { mutableStateOf(false) }
+    if (vm.writeFailed) AlertDialog(
+        onDismissRequest = {},
+        title = { Label("ذخیره انجام نشد", 21, Rose, true) },
+        text = { Label("فضای آزاد گوشی را بررسی کن. برای از دست ندادن تغییرات، قبل از بستن اپ دوباره تلاش کن.") },
+        confirmButton = { TextButton(onClick = vm::retry) { Label("تلاش دوباره", 16, Lime) } })
+    if (browsing) {
+        HistoryPage(vm) { browsing = false }
+        return
+    }
     val s = vm.session
+    val canSave = vm.history.consent == History.Consent.ON
+    val openHistory = { if (!vm.saving) browsing = true }
     val edit = vm.editing
     var info by remember { mutableStateOf(false) }
     var exit by remember { mutableStateOf(false) }
-    val goHome = {
+    val goHome = home@{
+        if (vm.saving) return@home
         if (vm.session.screen == Screen.STOPPED) vm.locked = true
         vm.editing = null
         vm.session = Session()
@@ -143,6 +128,7 @@ private fun FitCoach(vm: DemoModel) {
     }
     BackHandler(s.screen != Screen.HOME) {
         when {
+            vm.saving -> Unit
             edit != null -> vm.closeEditor(false)
             s.screen == Screen.SET || s.screen == Screen.REST || s.screen == Screen.RESUME -> exit = true
             else -> goHome()
@@ -169,17 +155,27 @@ private fun FitCoach(vm: DemoModel) {
                         if (s.screen == Screen.REST) Label("زمان استراحت با ویرایش تغییر نمی‌کند.", 14, Mist)
                     } else {
                         when (s.screen) {
-                            Screen.HOME -> Home(vm.locked) { info = true }
-                            Screen.RESUME -> ResumePage(s) { exit = true }
-                            Screen.SET -> SetPage(s) { reps, load -> vm.session = vm.session.adjust(reps, load) }
+                            Screen.HOME -> Home(vm, openHistory) { info = true }
+                            Screen.RESUME -> {
+                                ResumePage(s) { exit = true }
+                                HistoryTile(vm, openHistory)
+                            }
+                            Screen.SET -> SetPage(s, vm.comparison.previous(s.count), canSave) { reps, load ->
+                                vm.session = vm.session.adjust(reps, load)
+                            }
                             Screen.REST -> RestPage(s) {
                                 if (vm.session === s && vm.editing == null) vm.session = s.nextSet()
                             }
-                            Screen.FINISHED -> ResultPage(s, false)
+                            Screen.FINISHED -> ResultPage(s, false, when {
+                                vm.writeFailed -> "ذخیره انجام نشد."
+                                vm.saving -> "در حال ذخیره…"
+                                canSave -> "در سوابق این گوشی ذخیره شد."
+                                else -> "ذخیره خاموش است. با بستن این صفحه، داده‌های نمونه پاک می‌شوند."
+                            })
                             Screen.STOPPED -> ResultPage(s, true)
                         }
-                        if (s.count > 0 && s.screen != Screen.RESUME) SetHistory(s) { index ->
-                            if (vm.session === s) vm.editing = SetEdit(index, s.entry(index))
+                        if (s.count > 0 && s.screen != Screen.RESUME) SetHistory(s, vm.comparison) { index ->
+                            if (!vm.saving && vm.session === s) vm.editing = SetEdit(index, s.entry(index))
                         }
                     }
                 }
@@ -187,7 +183,9 @@ private fun FitCoach(vm: DemoModel) {
             Column(Modifier.fillMaxWidth().heightIn(max = actionLimit)
                 .verticalScroll(rememberScrollState()).padding(vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (edit != null) {
+                if (vm.saving) {
+                    Label("در حال ذخیره…", 16, Mist, true, Modifier.fillMaxWidth().padding(15.dp), TextAlign.Center)
+                } else if (edit != null) {
                     Action("ذخیرهٔ تغییرات") { vm.closeEditor(true) }
                     Action("توقف به دلیل درد یا خطر", Color(0xFF352328), Rose, stop)
                 } else when (s.screen) {
@@ -232,24 +230,25 @@ private fun FitCoach(vm: DemoModel) {
 }
 
 @Composable
-private fun Home(locked: Boolean, coach: () -> Unit) {
+private fun Home(vm: DemoModel, openHistory: () -> Unit, coach: () -> Unit) {
     Column {
         Label("تمرین امروز", 29, Milk, true)
         Label("نسخهٔ آزمایشی   /   بدون ثبت‌نام", 14, Mist)
     }
     Box(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(Color(0xFF324C39),
         Color(0xFF182E29), Color(0xFF132822))), round).border(1.dp, Color(0xFF395445), round)) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 176.dp).padding(14.dp),
+        Row(Modifier.fillMaxWidth().heightIn(min = 138.dp).padding(14.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(start = 5.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 Label("آزمایشی", 13, Lime, true, Modifier.background(Color(0xFF334A32), CircleShape)
                     .padding(horizontal = 12.dp, vertical = 4.dp))
-                Label("جلسهٔ اول", 23, Milk, true)
+                Label("تمرین نمونه", 22, Milk, true)
                 Label("یک حرکت نمونه\nسه ست نمایشی", 14, Color(0xFFD0E0D6))
             }
-            Dumbbell(Modifier.weight(1f).aspectRatio(1f))
+            Dumbbell(Modifier.weight(1f).heightIn(max = 132.dp).aspectRatio(1f))
         }
     }
+    HistoryTile(vm, openHistory)
     Row(Modifier.fillMaxWidth().background(Card, round).clickable(role = Role.Button, onClick = coach)
         .padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
         Canvas(Modifier.size(36.dp)) {
@@ -273,7 +272,7 @@ private fun Home(locked: Boolean, coach: () -> Unit) {
         }
         Label("جزئیات", 14, Lime)
     }
-    if (locked) {
+    if (vm.locked) {
         Label("این جلسه متوقف شده است.", 18, Rose, true)
         Label("تمرین را ادامه نده و برای بررسی علائم با متخصص سلامت مشورت کن.", 15, Mist)
     } else {
@@ -311,10 +310,9 @@ private fun Dumbbell(modifier: Modifier) {
 }
 
 @Composable
-private fun SetPage(s: Session, adjust: (Int, Int) -> Unit) {
-    Label("جلسهٔ اول    /    آزمایشی", 14, Lime, true)
-    Label("حرکت نمونه", 28, Milk, true)
-    Label("ست ${(s.count + 1).fa()} از ${Session.SIZE.fa()}", 16, Mist)
+private fun SetPage(s: Session, previous: Session.Entry?, save: Boolean, adjust: (Int, Int) -> Unit) {
+    Label("حرکت نمونه    /    آزمایشی", 14, Lime, true)
+    Label("ست ${(s.count + 1).fa()} از ${Session.SIZE.fa()}", 26, Milk, true)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         repeat(Session.SIZE) { i ->
             Box(Modifier.weight(1f).height(6.dp).background(when {
@@ -324,10 +322,11 @@ private fun SetPage(s: Session, adjust: (Int, Int) -> Unit) {
             }, CircleShape))
         }
     }
+    if (previous != null) PreviousSet(previous, s.count)
     EntryControls(s.current, adjust)
     Label(if (s.count == 0) "عددهای نمونه را تغییر بده و ثبت ست را امتحان کن."
         else "تا اینجا   •   ${s.count.fa()} ست و ${s.totalReps.fa()} تکرار ثبت شده", 15, Mist)
-    Label("اطلاعات این آزمایش با بستن جلسه پاک می‌شود.", 13, Mist)
+    Label(if (save) "جلسهٔ کامل در سوابق همین گوشی ذخیره می‌شود." else "ذخیرهٔ جلسهٔ کامل خاموش است.", 13, Mist)
 }
 
 @Composable
@@ -345,7 +344,7 @@ private fun ResumePage(s: Session, discard: () -> Unit) {
 }
 
 @Composable
-private fun SetHistory(s: Session, onEdit: (Int) -> Unit) {
+private fun SetHistory(s: Session, comparison: History, onEdit: (Int) -> Unit) {
     Column(Modifier.fillMaxWidth().background(Card, round).padding(vertical = 6.dp)) {
         repeat(s.count) { i ->
             val item = s.entry(i)
@@ -356,7 +355,16 @@ private fun SetHistory(s: Session, onEdit: (Int) -> Unit) {
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Label((i + 1).fa(), 15, Lime, true, Modifier.background(Edge, CircleShape)
                     .padding(horizontal = 12.dp, vertical = 5.dp))
-                Label("${item.reps.fa()} تکرار  •  ${item.weight()} کیلوگرم", 15, Milk, true, Modifier.weight(1f))
+                Column(Modifier.weight(1f)) {
+                    Label("${item.reps.fa()} تکرار  •  ${item.weight()} کیلوگرم", 15, Milk, true)
+                    History.difference(comparison.previous(i), item)?.let { delta ->
+                        Label(when {
+                            delta > 0 -> "${delta.fa()} تکرار بیشتر از دفعهٔ قبل"
+                            delta < 0 -> "${(-delta).fa()} تکرار کمتر از دفعهٔ قبل"
+                            else -> "مثل دفعهٔ قبل"
+                        }, 13, Mist)
+                    }
+                }
                 Label("ویرایش", 14, Lime, true)
             }
         }
@@ -424,11 +432,11 @@ private fun RestPage(s: Session, finish: () -> Unit) {
 }
 
 @Composable
-private fun ResultPage(s: Session, stopped: Boolean) {
+private fun ResultPage(s: Session, stopped: Boolean, status: String = "") {
     val accent = if (stopped) Rose else Lime
     Column(Modifier.fillMaxWidth().padding(top = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Canvas(Modifier.size(148.dp)) {
+        Canvas(Modifier.size(if (stopped) 136.dp else 84.dp)) {
             drawCircle(accent.copy(alpha = .055f))
             drawCircle(accent.copy(alpha = .13f), radius = size.width * .35f)
             if (stopped) {
@@ -452,7 +460,7 @@ private fun ResultPage(s: Session, stopped: Boolean) {
             Label("این اپ تشخیص پزشکی نمی‌دهد.", 14, Mist)
         } else {
             Label("${s.count.fa()} ست    /    ${s.totalReps.fa()} تکرار", 22, Lime, true)
-            Label("با بستن این صفحه، داده‌های نمونه پاک می‌شوند.", 15, Mist)
+            Label(status, 15, Mist)
         }
     }
 }
