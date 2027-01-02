@@ -3,7 +3,12 @@
 set -euo pipefail
 export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
 work="$RUNNER_TEMP/preview-phone"
-mkdir -p "$work"
+# SDK tools and the emulator can default to different XDG directories.
+export ANDROID_USER_HOME="$work/.android"
+export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
+export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+export ANDROID_SDK_HOME="$work"
+mkdir -p "$ANDROID_AVD_HOME"
 sdkmanager --list > "$work/packages"
 image=''
 for api in 34 33 30 35; do
@@ -17,7 +22,13 @@ if [[ ! -w /dev/kvm ]]; then
     sudo chgrp "$(id -gn)" /dev/kvm
     sudo chmod g+rw /dev/kvm
 fi
-echo no | avdmanager create avd -n fitcheck -k "$image" --force > "$work/create.log"
+avd="$ANDROID_AVD_HOME/fitcheck.avd"
+echo no | avdmanager create avd -n fitcheck -k "$image" -p "$avd" --force
+test -s "$avd/config.ini" || { echo "Missing AVD configuration"; avdmanager list avd; exit 1; }
+if [[ ! -s "$ANDROID_AVD_HOME/fitcheck.ini" ]]; then
+    printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-%s\n' "$avd" "$api" > "$ANDROID_AVD_HOME/fitcheck.ini"
+fi
+emulator -list-avds | grep -Fx fitcheck
 adb start-server
 emulator -avd fitcheck -port 5554 -no-window -no-snapshot -no-audio -no-boot-anim \
     -gpu swiftshader -accel on -cores 2 -memory 2048 -no-metrics > "$work/emulator.log" 2>&1 &
@@ -29,7 +40,7 @@ curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 \
 echo "29dcade444de715727783bee5aaa2bbca9cc8fce8755913d1c5a7c31686d0ce4  $work/previous.apk" | sha256sum --check
 for tick in {1..120}; do
     if ! kill -0 "$pid" 2>/dev/null; then
-        grep -E 'ERROR|FATAL' "$work/emulator.log" | head -5
+        grep -Ei 'ERROR|FATAL|PANIC|unknown option' "$work/emulator.log" | head -10
         exit 1
     fi
     if [[ $(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r') == 1 ]]; then break; fi
